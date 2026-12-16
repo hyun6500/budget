@@ -3,32 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0B0E14">
+<meta name="theme-color" content="#121A2C">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
 <title>주현 장부</title>
-<!-- 나눈 판 v2. 화면 뼈대만 여기 있고 나머지는 css/ 와 js/ 에 있습니다. -->
+<!-- 화면 뼈대만 여기 있고 나머지는 css/ 와 js/ 에 있습니다 -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121A2C'/%3E%3Cpath d='M8 10h9M8 16h9M8 22h6' stroke='%23EBEFF8' stroke-width='2.4' stroke-linecap='round'/%3E%3Cpath d='M21 5v22M24 5v22' stroke='%23D9727A' stroke-width='1.6'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" rel="stylesheet">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=Gowun+Batang:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css">
+<link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css?v=3.0.0">
 </head>
 <body>
 
 <header id="top">
-  <div class="brand">
-    <span class="eyebrow">주현 장부</span>
-    <h1 id="topTitle">이번 달</h1>
-  </div>
+  <h1 id="topTitle">이번 달</h1>
   <div class="topact">
-    <button id="findBtn" class="icobtn" title="찾기">찾기</button>
-    <button id="hushBtn" class="icobtn" title="금액 가리기">가림</button>
-    <button id="dayBtn" class="icobtn" title="낮 모드">낮</button>
-    <button id="lockBtn" class="icobtn" title="편집 잠금">잠김</button>
-    <button id="reloadBtn" class="icobtn" title="새로고침">갱신</button>
+    <button id="findBtn" class="icobtn" data-ic="찾기" aria-label="찾기"></button>
+    <button id="hushBtn" class="icobtn" data-ic="눈" aria-label="금액 가리기"></button>
+    <button id="setBtn" class="icobtn" data-ic="설정" aria-label="설정"></button>
   </div>
 </header>
-
-<nav id="tabstrip" aria-label="달 고르기" hidden></nav>
 
 <main id="main">
   <section id="p-month" class="page"></section>
@@ -38,47 +34,54 @@
   <section id="p-hall"  class="page" hidden></section>
   <section id="p-add"   class="page" hidden></section>
   <section id="p-search" class="page" hidden></section>
+  <section id="p-check" class="page" hidden></section>
+  <footer id="stamp"></footer>
 </main>
 
-<button id="fab" aria-label="기록 추가">+</button>
-
-<nav id="tabbar">
+<nav id="tabbar" aria-label="화면 고르기">
   <button data-tab="month" class="on" data-ic="달력"><span>이번 달</span></button>
-  <button data-tab="ledger" data-ic="지갑"><span>원장</span></button>
+  <button data-tab="ledger" data-ic="장부"><span>원장</span></button>
+  <button id="fab" data-tab="add" data-ic="더하기" aria-label="기록 적기"><span>적기</span></button>
   <button data-tab="spend" data-ic="그래프"><span>소비</span></button>
   <button data-tab="asset" data-ic="자산"><span>자산</span></button>
   <button data-tab="hall" data-ic="별"><span>기록실</span></button>
 </nav>
 
-<div id="modal" hidden><div class="sheetwrap"><div id="modalBody" class="sheet"></div></div></div>
-<div id="toast" hidden></div>
-<footer id="stamp"></footer>
+<div id="modal" hidden role="dialog" aria-modal="true"><div class="sheetwrap"><div id="modalBody" class="sheet"></div></div></div>
+<div id="toast" role="status" hidden></div>
 
-<script src="js/config.js"></script>
-<script src="js/core.js"></script>
-<script src="js/core-asset.js"></script>
-<script src="js/widgets.js"></script>
-<script src="js/widgets-extra.js"></script>
-<script src="js/charts.js"></script>
-<script src="js/icons.js"></script>
-<script src="js/rules.js"></script>
-<script src="js/alerts.js"></script>
-<script src="js/suggest.js"></script>
-<script src="js/auth.js"></script>
-<script src="js/page-month.js"></script>
-<script src="js/page-ledger.js"></script>
-<script src="js/page-spend.js"></script>
-<script src="js/page-trend.js"></script>
-<script src="js/page-book.js"></script>
-<script src="js/page-asset.js"></script>
-<script src="js/page-hall.js"></script>
-<script src="js/page-event.js"></script>
-<script src="js/page-theme.js"></script>
-<script src="js/story.js"></script>
-<script src="js/page-refund.js"></script>
-<script src="js/page-add.js"></script>
-<script src="js/page-search.js"></script>
-<script src="js/main.js"></script>
+<!-- 차례가 곧 의존 관계입니다. 모듈이 아니라 전역을 함께 씁니다.
+     ?v= 는 판을 올릴 때 config.js 의 APP_VERSION 과 함께 바꿉니다. 그래야 휴대폰에 남은 옛 파일과 섞이지 않습니다 -->
+<script src="js/config.js?v=3.0.0"></script>
+<script src="js/core.js?v=3.0.0"></script>
+<script src="js/people.js?v=3.0.0"></script>
+<script src="js/core-asset.js?v=3.0.0"></script>
+<script src="js/widgets.js?v=3.0.0"></script>
+<script src="js/viz.js?v=3.0.0"></script>
+<script src="js/charts.js?v=3.0.0"></script>
+<script src="js/icons.js?v=3.0.0"></script>
+<script src="js/rules.js?v=3.0.0"></script>
+<script src="js/suggest.js?v=3.0.0"></script>
+<script src="js/auth.js?v=3.0.0"></script>
+<script src="js/checks.js?v=3.0.0"></script>
+<script src="js/alerts.js?v=3.0.0"></script>
+<script src="js/form.js?v=3.0.0"></script>
+<script src="js/page-month.js?v=3.0.0"></script>
+<script src="js/page-ledger.js?v=3.0.0"></script>
+<script src="js/page-spend.js?v=3.0.0"></script>
+<script src="js/page-trend.js?v=3.0.0"></script>
+<script src="js/page-book.js?v=3.0.0"></script>
+<script src="js/page-asset.js?v=3.0.0"></script>
+<script src="js/page-hall.js?v=3.0.0"></script>
+<script src="js/page-event.js?v=3.0.0"></script>
+<script src="js/page-theme.js?v=3.0.0"></script>
+<script src="js/story.js?v=3.0.0"></script>
+<script src="js/page-refund.js?v=3.0.0"></script>
+<script src="js/page-add.js?v=3.0.0"></script>
+<script src="js/page-search.js?v=3.0.0"></script>
+<script src="js/page-check.js?v=3.0.0"></script>
+<script src="js/settings.js?v=3.0.0"></script>
+<script src="js/main.js?v=3.0.0"></script>
 
 </body>
 </html>

@@ -27,31 +27,37 @@ const ICONS = {
   "반려동물": "M6 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm12 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 15a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm16 0a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 21c-3 0-5-2-5-4s2-5 5-5 5 3 5 5-2 4-5 4z",
   "수입": "M12 2v20M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6",
   "기타": "M12 17h.01M12 13a3 3 0 1 0-3-3",
-  /* 화면 머리글용 */
+  /* 화면과 단추 */
   "찾기": "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5",
   "달력": "M4 6h16v15H4zM4 11h16M8 3v5M16 3v5",
   "그래프": "M4 20V10M10 20V4M16 20v-7M22 20H2",
   "자산": "M3 9 12 3l9 6M5 9v10h14V9M3 21h18",
   "별": "M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.2L12 17.3 6.4 20.2l1.2-6.2L3 9.6l6.3-.8z",
-  "지갑": "M3 7h15a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 7V5h13M16 13h2",
-  "잎": "M20 4C10 4 4 9 4 17v3M4 17c8 0 13-4 15-9",
+  "장부": "M5 3h13a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5zM5 3v18M14 3v18M16 3v18M8 8h3M8 12h3",
   "사람": "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.6-6 8-6s8 2 8 6",
-  "시계": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2",
   "더하기": "M12 5v14M5 12h14",
+  "눈": "M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+  "눈감음": "M3 10c2.2 3 5.2 4.5 9 4.5s6.8-1.5 9-4.5M7 14l-1.5 2.8M12 14.5V18M17 14l1.5 2.8",
+  "설정": "M4 7h10M18 7h2M4 17h2M10 17h10M16 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM8 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
+  "닫기": "M6 6l12 12M18 6 6 18",
+  "왼쪽": "M15 5l-7 7 7 7",
+  "오른쪽": "M9 5l7 7-7 7",
+  "아래": "M5 9l7 7 7-7",
+  "메일": "M3 6h18v13H3zM3 7l9 7 9-7",
+  "사진": "M3 7h4l2-3h6l2 3h4v13H3zM12 9.5a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
+  "글": "M5 5h14M5 10h14M5 15h9M5 20h6",
 };
-const ICON_ALIAS = { "운동": "의료/건강", "여행 기타": "여행", "카페": "카페/간식" };
+const ICON_ALIAS = { "운동": "의료/건강", "여행 기타": "여행", "카페": "카페/간식", "숙박": "여행", "항공": "여행" };
 
 function icon(name, cls) {
   const k = ICONS[name] ? name : (ICONS[ICON_ALIAS[name]] ? ICON_ALIAS[name] : null);
   if (!k) return "";
-  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" ' +
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true" ' +
     'stroke-linecap="round" stroke-linejoin="round"' + (cls ? ' class="' + cls + '"' : "") +
     '><path d="' + ICONS[k] + '"/></svg>';
 }
-/** 색 입힌 동그란 아이콘 칩. 없으면 빈 문자열 */
+/** 색 입힌 아이콘 칩. 없으면 빈 글 */
 function iconChip(name, color) {
   const g = icon(name);
-  if (!g) return "";
-  const c = color || colorOf(name);
-  return '<div class="ic" style="background:' + c + '22;color:' + c + '">' + g + "</div>";
+  return g ? '<div class="ic" style="--c:' + (color || colorOf(name)) + '">' + g + "</div>" : "";
 }

@@ -1,115 +1,59 @@
 /* ===== js/page-spend.js ===== */
-/* page-spend.js - 소비. 추이 / 분석 / 장부 셋을 한 탭에 담았다. */
+/* page-spend.js - 소비. 추이 / 버릇 / 옛 양식 셋을 한 탭에 담았다. */
 FILEV.spend = CONFIG.APP_VERSION;
 
 const SP = { seg: "trend" };
 
 function renderSpend() {
   const box = $("#p-spend");
-  box.innerHTML = segHTML([["trend", "추이"], ["ana", "분석"], ["book", "장부"]], SP.seg, "sp") +
-    '<div id="spendBody"></div>';
-  $$("[data-sp]", box).forEach(b => b.onclick = () => { SP.seg = b.dataset.sp; renderSpend(); });
-  if (SP.seg === "trend") renderTrend();
-  else if (SP.seg === "book") renderBook();
-  else renderAnalysis();
-  decorate(box);
+  if (!["trend", "ana", "book"].includes(SP.seg)) SP.seg = "trend";
+  box.innerHTML = segHTML([["trend", "추이"], ["ana", "버릇"], ["book", "옛 양식"]], SP.seg, "sp") + '<div id="spendBody"></div>';
+  $$("[data-sp]", box).forEach(b => b.onclick = () => { SP.seg = b.dataset.sp; renderSpend(); paintTitle(); });
+  (SP.seg === "trend" ? renderTrend : SP.seg === "book" ? renderBook : renderAnalysis)();
 }
 
+const HABIT_CUT = 300000;   /* 요일과 달의 버릇을 볼 때 한 건이 이보다 크면 뺀다. 여행 예약 하나가 그 요일을 통째로 들어 올린다 */
+
 function renderAnalysis() {
-  const box = $("#spendBody");
-  const ys = years().filter(y => y <= yOf(todayISO()));
-  const outs = S.rows.filter(isOut);
+  const box = $("#spendBody"), today = todayISO(), ys = years().filter(y => y <= yOf(today)), outs = S.rows.filter(isOut);
 
-  /* 잔디 */
-  const grass = '<div class="card"><div class="sec"><h2>날마다</h2><span class="hint">진할수록 많이 쓴 날</span></div>' +
-    heatHTML(dayMap(), 371) + "</div>";
+  const cnt = new Map(); outs.forEach(r => cnt.set(r.date, (cnt.get(r.date) || 0) + 1));
+  const grass = cardHTML("날마다", "최근 한 해", heatHTML(dayMap(), 371, cnt));
 
-  /* 해마다 */
-  const yst = ys.map(y => yearStat(y));
-  const yearCard = '<div class="card"><div class="sec"><h2>해마다</h2><span class="hint">내 몫 기준</span></div>' +
-    barsHTML(yst.map(s => ({ key: s.y.slice(2), mine: s.out })), {}) +
-    '<div style="overflow-x:auto"><table class="tbl" style="margin-top:12px"><thead><tr>' +
-    "<th>해</th><th>수입</th><th>지출</th><th>남은 돈</th><th>저축률</th><th>달</th></tr></thead><tbody>" +
-    yst.slice().reverse().map(s =>
-      "<tr><td>" + s.y + '</td><td class="n">' + won(s.inc) + '</td><td class="n">' + won(s.out) +
-      '</td><td class="n">' + won(s.left) + '</td><td class="n">' + (s.inc ? Math.round(s.left / s.inc * 100) + "%" : "-") +
-      '</td><td class="n">' + s.months + "</td></tr>").join("") +
-    "</tbody></table></div></div>";
+  /* 해마다. 올해는 아직 끝나지 않았으므로 달 평균을 함께 본다 */
+  const yst = ys.map(yearStat);
+  const yearCard = cardHTML("해마다", "내 몫 기준", barsHTML(yst.map(s => ({ key: s.y.slice(2), t: s.y + "년", mine: s.out })), {
+    h: 170, label: "해마다 쓴 돈", extra: i => "달 평균 " + won(yst[i].out / Math.max(1, yst[i].months)) + "원, 들어온 돈 " + won(yst[i].inc) + "원", table: false }) +
+    '<div class="tscroll" style="margin-top:12px;max-height:none"><table class="tbl yt"><thead><tr><th>해</th><th class="n">쓴 돈</th><th class="n wideonly">달 평균</th><th class="n">들어온 돈</th><th class="n">남은 돈</th><th class="n wideonly">저축률</th></tr></thead><tbody>' +
+    yst.slice().reverse().map(s => "<tr><td>" + s.y + (s.months < 12 ? " (" + s.months + "달)" : "") + '</td><td class="n">' + won(s.out) + '</td><td class="n wideonly">' + won(s.out / Math.max(1, s.months)) + '</td><td class="n">' + won(s.inc) + '</td><td class="n' + (s.left < 0 ? " neg" : "") + '">' + won(s.left) + (s.inc ? '<small class="nar">' + Math.round(s.left / s.inc * 100) + "% 남김</small>" : "") + '</td><td class="n wideonly">' + (s.inc ? Math.round(s.left / s.inc * 100) + "%" : "") + "</td></tr>").join("") + "</tbody></table></div>");
+
+  /* 요일과 달. 최근 한 해 */
+  const from = addDays(today, -364), yr = outs.filter(r => r.date >= from && r.mine < HABIT_CUT && r.mine > 0), wdSum = Array(7).fill(0), wdDay = Array(7).fill(0);
+  for (let d = from; d <= today; d = addDays(d, 1)) wdDay[new Date(d + "T00:00:00").getDay()]++;
+  yr.forEach(r => { wdSum[new Date(r.date + "T00:00:00").getDay()] += r.mine; });
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  const wdCard = cardHTML("요일마다", "최근 한 해 하루 평균", barsHTML(order.map(i => ({ key: WD[i], t: WD[i] + "요일", mine: Math.round(wdSum[i] / Math.max(1, wdDay[i])) })), { h: 150, label: "요일마다 하루 평균", pick: order.indexOf(wdSum.map((v, i) => v / Math.max(1, wdDay[i])).reduce((a, v, i, l) => v > l[a] ? i : a, 0)) }) +
+    '<p class="foot">한 건이 ' + wonS(HABIT_CUT) + "원 넘는 것은 뺐습니다. 여행 예약 하나가 그 요일을 통째로 들어 올리기 때문입니다.</p>");
+  const full = outs.filter(r => r.ym < ymOf(today)), mp = monthProfile(full);
+  const moCard = cardHTML("달마다", "모든 해의 평균", barsHTML(mp.map(m => ({ key: m.key.replace("월", ""), t: m.key, mine: m.mine })), { h: 150, label: "달마다 평균", extra: i => mp[i].n + "해 평균", pick: +today.slice(5, 7) - 1 }));
 
   /* 개인 물가지수 */
-  const cpi = cpiItems(3, 3).slice(0, 5);
-  const pal = ["#B33A5A", "#0F7B6C", "#33518A", "#9A7B2E", "#7E8AA0"];
-  const cpiCard = cpi.length
-    ? '<div class="card"><div class="sec"><h2>내 물가</h2><span class="hint">되풀이해 간 곳의 건당 평균</span></div>' +
-      lineChart(cpi.map((it, i) => ({
-        color: pal[i], dot: true,
-        pts: it.series.map(s => ({ x: s.y, y: Math.round(s.v / it.series[0].v * 100) })),
-      })), { h: 160, zero: false }) +
-      '<div class="rows" style="margin-top:12px">' + cpi.map((it, i) =>
-        '<div class="row"><div class="nm"><i style="display:inline-block;width:9px;height:9px;border-radius:3px;background:' +
-        pal[i] + ';margin-right:6px"></i>' + esc(it.place) + "</div>" +
-        '<div class="amt" style="color:' + (it.change >= 0 ? "var(--out)" : "var(--in)") + '">' +
-        (it.change >= 0 ? "+" : "") + Math.round(it.change * 100) + "%</div>" +
-        '<div class="meta"><span>' + it.series[0].y + "년 " + won(Math.round(it.series[0].v)) + "원</span>" +
-        "<span>" + it.series[it.series.length - 1].y + "년 " + won(Math.round(it.series[it.series.length - 1].v)) + "원</span>" +
-        "<span>" + it.n + "건</span></div></div>").join("") + "</div>" +
-      '<p class="foot">첫 해를 100으로 놓고 건당 평균이 어떻게 변했는지 봅니다. 같은 곳에서 사는 것이 해마다 달라지면 값도 흔들리니 참고로만 보세요.</p></div>'
-    : "";
-
-  /* 요일과 달의 버릇 */
-  const wd = weekdayProfile(outs), mp = monthProfile(outs);
-  const habit = '<div class="card"><div class="sec"><h2>버릇</h2><span class="hint">쓴 날 하루 평균 / 달 평균</span></div>' +
-    '<div style="font-size:11.5px;color:var(--ink3);margin-bottom:4px">요일</div>' +
-    barsHTML(wd.map(w => ({ key: w.key, mine: w.mine, hi: w.mine === Math.max(...wd.map(x => x.mine)) })), { h: 110 }) +
-    '<div style="font-size:11.5px;color:var(--ink3);margin:14px 0 4px">달</div>' +
-    barsHTML(mp.map(m => ({ key: m.key.replace("월", ""), mine: m.mine, color: "var(--navy2)" })), { h: 110 }) + "</div>";
+  const cpi = cpiItems(3, 3).slice(0, 5), cols = [2, 1, 7, 3, 4].map(c => "var(--c" + c + ")"), yAll = Array.from(new Set([].concat.apply([], cpi.map(c => c.series.map(s => s.y))))).sort();
+  const cpiCard = cpi.length ? cardHTML("내 물가", "되풀이해 간 곳의 건당 평균, 첫 해를 100으로", viz({
+    type: "line", h: 180, zero: false, join: true, label: "내 물가", x: yAll.map(y => ({ k: y.slice(2), t: y + "년" })), fmt: v => String(v), short: v => String(Math.round(v)),
+    series: cpi.map((it, i) => ({ name: it.place, color: cols[i], dot: true, v: yAll.map(y => { const s = it.series.find(z => z.y === y); return s ? Math.round(s.v / it.series[0].v * 100) : null; }) })),
+  }) + '<div class="rows" style="margin-top:10px">' + cpi.map(it => {
+    const a = it.series[0], z = it.series[it.series.length - 1];
+    return '<div class="row can" role="button" tabindex="0" data-pl="' + esc(it.place) + '"><div class="nm">' + esc(it.place) + '</div><div class="amt num">' + (it.change >= 0 ? "+" : "") + Math.round(it.change * 100) + '%</div><div class="meta"><span>' + a.y + "년 " + won(a.v) + "원</span><span>" + z.y + "년 " + won(z.v) + "원</span><span>" + it.n + "건</span></div></div>";
+  }).join("") + '</div><p class="foot">같은 곳에서 사는 것이 해마다 달라지면 값도 흔들리니 참고로만 보세요.</p>') : "";
 
   /* 고정 지출 */
-  const fx = fixedCosts().slice(0, 12);
-  const fxSum = fx.reduce((a, f) => a + f.avg, 0);
-  const fxCard = '<div class="card"><div class="sec"><h2>매달 나가는 것</h2>' +
-    '<span class="hint">최근 여덟 달 중 여섯 달 이상</span></div>' +
-    (fx.length
-      ? '<p class="foot" style="margin:0 0 10px">한 달에 <b class="num">' + won(Math.round(fxSum)) + "</b>원이 이 목록으로 나갑니다.</p>" +
-        rankList(fx.map(f => ({ key: f.place, mine: Math.round(f.avg), amt: Math.round(f.avg), n: f.n })),
-          Math.round(fx[0].avg), { extra: it => "" })
-      : '<div class="empty">아직 잡히는 것이 없습니다.</div>') + "</div>";
+  const fx = fixedCosts(), fxSum = fx.reduce((a, f) => a + f.avg, 0);
+  const fxCard = cardHTML("매달 나가는 것", "최근 여덟 달 중 여섯 달 이상", fx.length ? '<p class="foot" style="margin:0 0 8px">달마다 <b class="num">' + won(fxSum) + "원</b>이 이 " + fx.length + "곳으로 나갑니다.</p>" +
+    rankList(fx.slice(0, 15).map(f => ({ key: f.place, mine: Math.round(f.avg), amt: Math.round(f.avg), n: f.n, sub: f.sub, months: f.months })), Math.round(fx[0].avg), { click: true, unit: "", icon: it => bigOf(it.sub) || "기타", color: it => colorOf(bigOf(it.sub)), extra: it => esc(it.sub) + ", " + it.months + "달" }) : '<div class="empty">아직 잡히는 것이 없습니다.</div>');
 
-  /* 대분류를 쌓아 올린 달마다 */
-  const ms18 = Array.from(new Set(S.rows.map(r => r.ym)))
-    .filter(m => m && m <= ymOf(todayISO())).sort().slice(-18);
-  const topBigs = byKey(outs, r => r.big || "기타").slice(0, 6).map(b => b.key);
-  const cache = new Map();
-  const getBig = (m, k) => {
-    if (!cache.has(m)) {
-      const o = {};
-      for (const r of monthRows(m)) if (isOut(r)) { const b = r.big || "기타"; o[b] = (o[b] || 0) + r.mine; }
-      let etc = 0;
-      for (const b in o) if (topBigs.indexOf(b) < 0) etc += o[b];
-      o["그 밖"] = etc;
-      cache.set(m, o);
-    }
-    return cache.get(m)[k] || 0;
-  };
-  const stack = '<div class="card"><div class="sec"><h2>쌓아 보면</h2>' +
-    '<span class="hint">최근 ' + ms18.length + "달, 큰 여섯 갈래</span></div>" +
-    stackHTML(ms18, topBigs.concat(["그 밖"]), getBig, { h: 180 }) + "</div>";
-
-  /* 수입 지출 남은 돈 */
-  const ms24 = Array.from(new Set(S.rows.map(r => r.ym)))
-    .filter(m => m && m <= ymOf(todayISO())).sort().slice(-24);
-  const sts = ms24.map(m => ({ m, s: monthStat(m) }));
-  const three = '<div class="card"><div class="sec"><h2>들어오고 나간 것</h2>' +
-    '<span class="hint">최근 ' + ms24.length + "달</span></div>" +
-    lineChart([
-      { color: "var(--jade)", w: 2.2, pts: sts.map(x => ({ x: x.m, y: x.s.inc })) },
-      { color: "var(--coral)", w: 2.2, pts: sts.map(x => ({ x: x.m, y: x.s.out })) },
-      { color: "var(--gold)", w: 1.6, dash: true, pts: sts.map(x => ({ x: x.m, y: Math.max(0, x.s.left) })) },
-    ], { h: 175, label: x => x.slice(2).replace("-", ".") }) +
-    '<div class="legend"><span><i style="background:var(--jade)"></i>수입</span>' +
-    '<span><i style="background:var(--coral)"></i>지출</span>' +
-    '<span><i style="background:var(--gold)"></i>남은 돈</span></div></div>';
-
-  box.innerHTML = grass + three + stack + yearCard + cpiCard + habit + fxCard;
-  decorate(box);
+  box.innerHTML = '<div class="cols">' + grass + wdCard + yearCard + moCard + fxCard + cpiCard + "</div>";
+  const byPlace = p => openSlice(p, S.rows.filter(r => r.place.trim() === p && !isIn(r)), "이 장소에서 적은 모든 줄");
+  $$("[data-k]", box).forEach(b => b.onclick = () => byPlace(b.dataset.k));
+  $$("[data-pl]", box).forEach(b => b.onclick = () => byPlace(b.dataset.pl));
 }

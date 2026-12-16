@@ -2,7 +2,8 @@
 /* page-asset.js - 자산. 두 번째 DB(자산 시트)를 읽기 전용으로 본다.
    현황 / 투자 / 수입원 셋. 가계부와 갱신 주기가 달라 어디에나 기준일과 시세 시각을 붙인다.
    2026-10 새 자산 시트로 바꾸면서 현황과 투자를 다시 짰다(v2.10).
-   v2.11 에서 한눈에 보기, 사각형 지도, 꺼낼 수 있는 정도, 변화 분해, 종목 상세 창을 더했다. 수입원은 그대로다. */
+   v2.11 에서 한눈에 보기, 사각형 지도, 꺼낼 수 있는 정도, 변화 분해, 종목 상세 창을 더했다.
+   v3 에서 모든 그래프를 viz.js 로 옮겼다. 누르거나 끌면 그 자리의 값이 그래프 위에 나온다 */
 FILEV.asset = CONFIG.APP_VERSION;
 
 const AS = {
@@ -10,6 +11,7 @@ const AS = {
   compose: "map",      /* 무엇으로 가지고 있나: map(사각형 지도) / list(트리 목록) */
   since: "first",      /* 왜 늘었나: first(첫 기록부터) / prev(지난 기록부터) */
   pnlView: "open",     /* 무엇에서 벌고 잃었나: open(보유 중) / closed(끝낸 거래) */
+  closedView: "ticker",/* 끝낸 거래: ticker(종목별) / lot(묶음별) */
 };
 const ASSET_LIST_N = 10;   /* 보유 종목과 끝낸 거래는 이만큼만 먼저 보여 준다. 휴대폰에서 24줄이 이어지면 아래 카드에 닿기 어렵다 */
 const TMAP_FOLD = 0.006;   /* 현황 지도에서 전체의 0.6% 보다 작은 항목은 무리마다 [그 밖] 한 칸으로 묶는다. 손가락으로 누를 수 없는 크기다 */
@@ -108,7 +110,6 @@ function renderAsset() {
     else if (AS.seg === "inv") assetInvest();
     else assetNow();
   }
-  decorate(box);
 }
 
 /** 현황과 투자를 그릴 수 없을 때의 안내. 그릴 수 있으면 빈 글자 */
@@ -291,20 +292,14 @@ function assetNow() {
   }
 
   /* 순자산 곡선 */
-  const series = [];
-  if (nw.est.length) series.push({ name: "가계부 역산", color: "var(--ink3)", dash: true, w: 1.6, pts: nw.est.map(p => ({ t: p.d, y: p.v })) });
-  if (nw.real.length) series.push({ name: "원금 기준", color: "var(--gold)", dot: true, w: 2.4, pts: nw.real.map(p => ({ t: p.d, y: p.v })) });
-  const vals = nw.real.filter(p => p.valued != null);
-  if (vals.length) series.push({ name: "투자 손익 반영", color: "var(--navy)", dot: true, w: 1.8, pts: vals.map(p => ({ t: p.d, y: p.valued })) });
+  const series = [], vals = nw.real.filter(p => p.valued != null);
+  if (vals.length) series.push({ name: "투자 손익 반영", color: "var(--c1)", dot: true, pts: vals.map(p => ({ t: p.d, y: p.valued })) });
+  if (nw.real.length) series.push({ name: "원금", color: "var(--c4)", dot: true, pts: nw.real.map(p => ({ t: p.d, y: p.v })) });
+  if (nw.est.length) series.push({ name: "가계부로 되짚은 추정", color: "var(--ink3)", dash: true, pts: nw.est.map(p => ({ t: p.d, y: p.v })) });
   const curve = series.length
-    ? '<div class="card"><div class="sec"><h2>모아 온 길</h2><span class="hint">눌러서 값 보기</span></div>' +
-      timeChart(series, { h: 175, label: "순자산 곡선" }) +
-      '<div class="legend"><span><i style="background:var(--gold)"></i>원금 기준 ' + nw.real.length + "개</span>" +
-      (vals.length ? '<span><i style="background:var(--navy)"></i>투자 손익 반영 ' + vals.length + "개</span>" : "") +
-      (nw.est.length ? '<span><i style="background:var(--ink3)"></i>가계부 역산 ' + nw.est.length + "달</span>" : "") + "</div>" +
-      '<p class="foot">가로는 날짜 간격 그대로입니다. 실선은 7.자산기록의 기록입니다. 점선은 첫 기록(' + esc(nw.anchor ? nw.anchor.d : "") + ")에서 달마다 " +
-      "(수입 - 지출)을 빼며 " + BACKFILL_MONTHS + "달만 거꾸로 되짚은 추정입니다. 투자 손익과 기록 밖의 돈이 담기지 않아 " +
-      "거슬러 올라갈수록 오차가 쌓입니다. 값보다 모양을 보는 그림입니다.</p></div>"
+    ? '<div class="card"><div class="sec"><h2>모아 온 길</h2></div>' + timeChart(series, { h: 200, label: "순자산 곡선" }) +
+      '<p class="foot">가로는 날짜 간격 그대로입니다. 실선은 7.자산기록(원금 ' + nw.real.length + "개, 손익 반영 " + vals.length + '개), 점선은 첫 기록(' + esc(nw.anchor ? nw.anchor.d : "") + ")에서 달마다 " +
+      "(들어온 돈 - 쓴 돈)을 빼며 " + BACKFILL_MONTHS + "달만 거꾸로 되짚은 추정입니다. 투자 손익과 기록 밖의 돈이 담기지 않아 거슬러 올라갈수록 오차가 쌓입니다. 값보다 모양을 보세요.</p></div>"
     : "";
 
   /* 예적금 만기 */
@@ -313,7 +308,7 @@ function assetNow() {
   if (mt.length) {
     mtCard = '<div class="card"><div class="sec"><h2>예적금 만기</h2><span class="hint">오늘 ' + todayISO() + "</span></div>" +
       '<div style="overflow-x:auto"><table class="tbl"><thead><tr>' +
-      "<th>이름</th><th>금액</th><th>이율</th><th>만기</th><th>남은 날</th></tr></thead><tbody>" +
+      '<th>이름</th><th class="n">금액</th><th class="n">이율</th><th>만기</th><th class="n">남은 날</th></tr></thead><tbody>' +
       mt.map(m => '<tr><td class="nm">' + esc(m.name) + '</td><td class="n">' + won(m.amt) +
         '</td><td class="n">' + esc(m.rate || "-") + "</td><td>" + esc(m.due) +
         '</td><td class="n ' + (m.days != null && m.days <= 45 ? "neg" : "") + '">' +
@@ -331,9 +326,9 @@ function assetNow() {
       "여기에 남은 날이 뜨고, 45일 안으로 들어오면 홈 알림에도 뜹니다. 비고의 글자는 읽지 않습니다.</p></div>";
   }
 
-  const cb = '<div class="card tight"><div class="sec" style="margin-bottom:6px"><h2>카드 캐시백</h2></div>' +
+  const cb = '<div class="card tight"><div class="sec"><h2>카드 캐시백</h2></div>' +
     '<p class="foot" style="margin:0">캐시백은 별도 앱이 정본입니다. 두 곳에서 관리하면 어긋나므로 여기서는 잇기만 합니다. ' +
-    '<a href="' + CONFIG.CARD_APP_URL + '" style="color:var(--navy);font-weight:700">캐시백 앱 열기</a></p></div>';
+    '<a href="' + CONFIG.CARD_APP_URL + '" target="_blank" rel="noopener" style="font-weight:600">캐시백 앱 열기</a></p></div>';
 
   const warn = (A.data.warn || []).length
     ? '<div class="card tight"><div class="sec" style="margin-bottom:6px"><h2>시트에서 확인할 것</h2>' +
@@ -342,15 +337,14 @@ function assetNow() {
         esc(w) + "</div></div>").join("") + "</div></div>"
     : "";
 
-  box.innerHTML = assetTopBars() + hero + kpiCard + compose + lqCard + wfCard + curve + mtCard + cb + warn;
-  const redraw = () => { assetNow(); decorate($("#p-asset")); };
+  box.innerHTML = assetTopBars() + '<div class="cols"><div class="wide">' + hero + kpiCard + "</div>" + compose + curve + wfCard + lqCard + mtCard + cb + warn + "</div>";
+  const redraw = () => { const y = window.scrollY; assetNow(); window.scrollTo(0, y); };
   $$("[data-basis]", box).forEach(b => b.onclick = () => { AS.basis = b.dataset.basis; redraw(); });
   $$("[data-compose]", box).forEach(b => b.onclick = () => { AS.compose = b.dataset.compose; redraw(); });
   $$("[data-since]", box).forEach(b => b.onclick = () => { AS.since = b.dataset.since; redraw(); });
   $$("[data-tk]", box).forEach(r => r.onclick = () => { AS.open[r.dataset.tk] = !AS.open[r.dataset.tk]; redraw(); });
   const all = $("#asAll", box);
   if (all) all.onclick = () => { AS.allOpen = !AS.allOpen; if (!AS.allOpen) AS.open = {}; redraw(); };
-  decorate(box);
 }
 
 
@@ -540,20 +534,18 @@ function assetInvest() {
     const last = dep[dep.length - 1];
     const line = dep.concat(last.d < asof ? [{ d: asof, v: last.v }] : []);
     const hb = ((A.data && A.data.history) || []).filter(h => h.d && isNum(h.sec_balance));
-    const series = [{ name: "넣은 돈 누적", step: true, color: "var(--gold)", w: 2, pts: line.map(p => ({ t: p.d, y: p.v })) }];
-    if (hb.length >= 2) series.push({ name: "증권 잔고", color: "var(--navy)", w: 1.8, dot: true, pts: hb.map(h => ({ t: h.d, y: h.sec_balance })) });
-    else if (isNum(m.sec_balance)) series.push({ name: "지금 잔고", color: "var(--navy)", dot: true, r: 4, pts: [{ t: asof, y: m.sec_balance }] });
+    const series = [{ name: "넣은 돈 누적", step: true, color: "var(--c4)", pts: line.map(p => ({ t: p.d, y: p.v })) }];
+    if (hb.length >= 2) series.push({ name: "증권 잔고", color: "var(--c1)", dot: true, pts: hb.map(h => ({ t: h.d, y: h.sec_balance })) });
+    else if (isNum(m.sec_balance)) series.push({ name: "지금 잔고", color: "var(--c1)", dot: true, pts: [{ t: asof, y: m.sec_balance }] });
     const ys = (A.data.years || []);
     const thisY = ys.find(y => String(y.year) === yOf(asof));
     const netSum = ys.reduce((s, y) => s + nz(y.net), 0);
     const diffP = isNum(m.sec_principal) ? Math.round(last.v - m.sec_principal) : null;
-    depCard = '<div class="card"><div class="sec"><h2>넣은 돈과 지금 잔고</h2><span class="hint">눌러서 값 보기</span></div>' +
+    depCard = '<div class="card"><div class="sec"><h2>넣은 돈과 지금 잔고</h2></div>' +
       '<div class="trio"><div><span>넣은 돈(순입금)</span><b>' + manS(last.v) + "</b></div>" +
       "<div><span>지금 잔고</span><b>" + manS(m.sec_balance) + "</b></div>" +
       '<div><span>차이</span><b class="' + signCls(nz(m.sec_balance) - last.v) + '">' + signMan(nz(m.sec_balance) - last.v) + "</b></div></div>" +
-      timeChart(series, { h: 170, label: "증권 계좌에 넣은 돈 누적과 잔고" }) +
-      '<div class="legend"><span><i style="background:var(--gold)"></i>넣은 돈 누적 (입금 - 출금)</span>' +
-      '<span><i style="background:var(--navy)"></i>' + (hb.length >= 2 ? "증권 잔고 (7.자산기록)" : "지금 잔고") + "</span></div>" +
+      timeChart(series, { h: 180, label: "증권 계좌에 넣은 돈 누적과 잔고" }) +
       '<p class="foot">1-2.입출금배당의 입금과 출금 ' + won(((A.data.cash) || []).filter(c => c.kind === "입금" || c.kind === "출금").length) + "줄을 날짜순으로 쌓았습니다. 배당은 넣은 돈이 아니라 뺐습니다." +
       (thisY && netSum ? " " + esc(String(thisY.year)) + "년에 넣은 돈은 " + manS(thisY.net) + "으로 누적의 " + pctR(nz(thisY.net) / netSum) + "입니다." : "") +
       (diffP ? " 시트의 순입금(" + won(m.sec_principal) + "원)과 " + won(Math.abs(diffP)) + "원 다릅니다. 입출금 줄을 확인해 보세요." : "") +
@@ -570,9 +562,10 @@ function assetInvest() {
     '<div class="row"><div class="nm">끝낸 묶음</div><div class="amt">' + L.n + "건, 이긴 것 " + L.win + " (" + Math.round(L.winRate * 100) + "%)</div></div>" +
     "</div>" +
     '<div style="height:14px"></div>' +
-    barsHTML(ys.map(y => ({ key: String(y.year).slice(2), mine: nz(y.realized) + nz(y.dividend), color: (nz(y.realized) + nz(y.dividend)) >= 0 ? "var(--jade)" : "var(--coral)" })), { h: 120 }) +
+    barsHTML(ys.map(y => { const v = nz(y.realized) + nz(y.dividend); return { key: String(y.year).slice(2), t: y.year + "년", mine: v, color: v >= 0 ? "var(--ok)" : "var(--alert)" }; }), { h: 160, signed: true, table: false, label: "해마다 실현손익과 배당",
+      fmt: v => signWon(v) + "원", short: v => signMan(v), extra: i => "실현 " + signWon(ys[i].realized) + ", 배당 " + won(nz(ys[i].dividend)) }) +
     '<div style="overflow-x:auto;margin-top:12px"><table class="tbl"><thead><tr>' +
-    "<th>해</th><th>실현손익</th><th>배당</th><th>순입금</th></tr></thead><tbody>" +
+    '<th>해</th><th class="n">실현손익</th><th class="n">배당</th><th class="n">순입금</th></tr></thead><tbody>' +
     ys.slice().reverse().map(y => "<tr><td>" + y.year + '</td><td class="n ' + signCls(y.realized) + '">' + signWon(y.realized) +
       '</td><td class="n">' + won(nz(y.dividend)) + '</td><td class="n">' + won(nz(y.net)) + "</td></tr>").join("") +
     '<tr class="sumr"><td>합계</td><td class="n ' + signCls(yTot("realized")) + '">' + signWon(yTot("realized")) + '</td><td class="n">' + won(yTot("dividend")) +
@@ -580,34 +573,35 @@ function assetInvest() {
     "</tbody></table></div>" +
     '<p class="foot">막대는 그해 실현손익 + 배당입니다. 순입금은 입금 - 출금입니다. 1-1.매매기록과 1-2.입출금배당에서 시트가 계산한 값입니다.</p></div>';
 
-  /* 끝낸 묶음 */
-  const closed = L.closed.slice().sort((a, b) => (b.sell_date || "") < (a.sell_date || "") ? -1 : 1);
-  const closedShow = AS.closedAll ? closed : closed.slice(0, ASSET_LIST_N);
-  const closedCard = '<div class="card"><div class="sec"><h2>끝낸 거래</h2><span class="hint">매도일 최근 순, ' + closed.length + "건</span></div>" +
-    (closed.length ? '<div class="rows">' + closedShow.map(x =>
-      '<div class="row"><div class="nm">' + esc(x.name || x.ticker) + ' <span class="tk">' + esc(x.account || "") + "</span></div>" +
-      '<div class="amt ' + signCls(x.pnl) + '">' + signWon(x.pnl) + "</div>" +
-      '<div class="meta"><span class="' + signCls(x.ret) + '">' + pctS(x.ret) + "</span><span>" + esc(x.sell_date || "") + " 매도</span>" +
-      "<span>" + (isNum(x.days) ? won(x.days) + "일 보유" : "") + "</span><span>매수 " + won(nz(x.cost)) + "</span></div>" +
-      (x.memo ? '<div class="meta lotmemo">' + esc(x.memo) + "</div>" : "") + "</div>").join("") + "</div>" +
-      (closed.length > ASSET_LIST_N ? moreBtn("asClosedAll", closed.length, AS.closedAll) : "")
-      : '<div class="empty">없습니다.</div>') + "</div>";
+  /* 끝낸 거래. 종목별이 먼저다. 같은 종목을 여러 번 나눠 사고팔아 묶음으로 보면 무엇에서 벌었는지 안 보인다 */
+  const closed = L.closed.slice().sort((a, b) => (b.sell_date || "") < (a.sell_date || "") ? -1 : 1), CT = closedByTicker(), byTk = AS.closedView !== "lot";
+  const closedRows = byTk ? CT.rows : closed, closedShow = AS.closedAll ? closedRows : closedRows.slice(0, ASSET_LIST_N), ymd7 = d => d ? d.slice(2).replace("-", ".") : "";
+  const tkRow = x => '<div class="row"' + (x.held ? ' data-open="' + esc(x.ticker) + '" tabindex="0"' : "") + '><div class="nm">' + esc(x.name) + ' <span class="tk">' + esc(x.ticker) + '</span></div><div class="amt num ' + signCls(x.total) + '">' + signWon(x.total) + "</div>" +
+    '<div class="meta"><span class="' + signCls(x.realized) + '">실현 ' + signWon(x.realized) + " (" + pctS(x.ret) + ")</span><span>" + (x.held ? "배당은 보유 종목 쪽" : "배당 " + won(x.div)) + "</span><span>" + x.n + "묶음 " + won(x.qty) + "주</span><span>" + ymd7(x.first) + " ~ " + ymd7(x.last) + "</span></div></div>";
+  const lotRow1 = x => '<div class="row"><div class="nm">' + esc(x.name || x.ticker) + ' <span class="tk">' + esc(x.account || "") + '</span></div><div class="amt num ' + signCls(x.pnl) + '">' + signWon(x.pnl) + "</div>" +
+    '<div class="meta"><span class="' + signCls(x.ret) + '">' + pctS(x.ret) + "</span><span>" + esc(x.sell_date || "") + " 매도</span>" + (isNum(x.days) ? "<span>" + won(x.days) + "일 보유</span>" : "") + "<span>매수 " + won(nz(x.cost)) + "</span></div>" + (x.memo ? '<div class="meta lotmemo">' + esc(x.memo) + "</div>" : "") + "</div>";
+  const closedGap = Math.round(CT.realized - realized);
+  const closedCard = '<div class="card"><div class="sec"><h2>끝낸 거래</h2><span class="hint">' + (byTk ? "배당 포함 손익이 낮은 순" : "매도일 최근 순") + '</span></div><div class="chips">' + chipB("closed", "ticker", "종목별", byTk, CT.rows.length) + chipB("closed", "lot", "묶음별", !byTk, closed.length) + "</div>" +
+    (closedRows.length ? '<div class="rows">' + closedShow.map(byTk ? tkRow : lotRow1).join("") +
+      (byTk ? '<div class="row tot"><div class="nm">합계</div><div class="amt num ' + signCls(CT.total) + '">' + signWon(CT.total) + '</div><div class="meta"><span>실현 ' + signWon(CT.realized) + "</span><span>배당 " + won(CT.div) + "</span><span>수익 " + CT.win + "종목, 손실 " + CT.lose + "종목</span></div></div>" : "") + "</div>" +
+      (closedRows.length > ASSET_LIST_N ? moreBtn("asClosedAll", closedRows.length, AS.closedAll) : "") +
+      (byTk ? '<p class="foot">시트 1.재테크의 [종료 거래 성적] 과 같은 규칙입니다. 다 판 종목만 받은 배당을 더합니다.' + (Math.abs(closedGap) > 1 ? ' <b class="neg">계좌 합계의 실현손익과 ' + signWon(closedGap) + "원 다릅니다. 시트를 확인해 주세요.</b>" : " 실현 합은 계좌 합계와 같습니다.") + "</p>" : "")
+      : '<div class="empty">아직 판 것이 없습니다.</div>') + "</div>";
 
   /* 보유일과 수익률 */
-  const sc = L.closed.filter(x => isNum(x.days) && isNum(x.ret))
-    .map(x => ({ x: x.days, y: x.ret, r: 3 + Math.min(6, Math.sqrt(nz(x.cost) / 3000000)),
-      t: pctSign(x.ret) + " " + (x.name || "") + "\n" + won(x.days) + "일 보유, " + (x.sell_date || "") + " 매도\n손익 " + signWon(x.pnl) + "원" }));
-  const scCard = sc.length >= 4
-    ? '<div class="card"><div class="sec"><h2>오래 들수록 나았나</h2><span class="hint">가로는 보유일, 점 크기는 매수금액</span></div>' +
-      scatterHTML(sc, { h: 180, xmin: "0일", xmax: Math.max(...sc.map(p => p.x)) + "일" }) +
-      '<p class="foot">오른쪽 위로 갈수록 오래 들고 많이 번 거래입니다. 점선은 본전입니다. 점을 누르면 종목과 손익이 뜹니다.</p></div>'
+  const sc = L.closed.filter(x => isNum(x.days) && isNum(x.ret)).map(x => ({ x: x.days, y: x.ret, r: 4 + Math.min(6, Math.sqrt(nz(x.cost) / 3000000)), color: x.ret >= 0 ? "var(--ok)" : "var(--alert)",
+    tip: (x.name || x.ticker) + "\n" + pctSign(x.ret) + "\n" + won(x.days) + "일 보유\n" + (x.sell_date || "") + " 매도\n손익 " + signWon(x.pnl) + "원" }));
+  const scMax = Math.max(1, ...sc.map(p => p.x)), scCard = sc.length >= 4
+    ? '<div class="card"><div class="sec"><h2>오래 들수록 나았나</h2><span class="hint">점 크기는 매수금액</span></div>' +
+      viz({ type: "dots", pts: sc, h: 190, zero: true, table: false, label: "보유일과 수익률", fy: v => pctSign(v), refs: [{ y: 0, name: "본전" }], xt: [0, .25, .5, .75, 1].map(k => ({ x: scMax * k, k: won(scMax * k) + "일" })) }) +
+      '<p class="foot">오른쪽 위로 갈수록 오래 들고 많이 번 거래입니다.</p></div>'
     : "";
 
   /* 배당 */
   const dv = dividendsBy();
   const dvCard = dv.length
     ? '<div class="card"><div class="sec"><h2>배당 받은 곳</h2><span class="hint">1-2.입출금배당</span></div>' +
-      rankList(dv.slice(0, 8), dv[0].mine, { noIcon: true, unit: "번", color: () => "var(--jade)" }) + "</div>"
+      rankList(dv.slice(0, 8), dv[0].mine, { noIcon: true, full: false, unit: "번", color: () => "var(--c3)" }) + "</div>"
     : "";
 
   /* VC */
@@ -625,14 +619,14 @@ function assetInvest() {
       "달러로 산 것은 시트의 원화 칸(적용 환율을 곱한 값)을 씁니다. 끝난 것은 흐리게 보입니다.</p></div>"
     : "";
 
-  box.innerHTML = assetTopBars() + hero + kpiCard + hmapCard + accCard + holdCard + pnlCard + depCard + report + closedCard + scCard + dvCard + vcCard;
-  const redraw = () => { assetInvest(); decorate($("#p-asset")); };
+  box.innerHTML = assetTopBars() + '<div class="cols"><div class="wide">' + hero + kpiCard + "</div>" + hmapCard + holdCard + pnlCard + accCard + depCard + report + closedCard + scCard + dvCard + vcCard + "</div>";
+  const redraw = () => { const y = window.scrollY; assetInvest(); window.scrollTo(0, y); };
   $$("[data-hold]", box).forEach(b => b.onclick = () => { AS.hold = b.dataset.hold; redraw(); });
   $$("[data-pnl]", box).forEach(b => b.onclick = () => { AS.pnlView = b.dataset.pnl; redraw(); });
   $$("[data-open]", box).forEach(el => el.onclick = () => openHolding(el.dataset.open));
   const ha = $("#asHoldAll", box); if (ha) ha.onclick = () => { AS.holdAll = !AS.holdAll; redraw(); };
+  $$("[data-closed]", box).forEach(b => b.onclick = () => { AS.closedView = b.dataset.closed; AS.closedAll = false; redraw(); });
   const ca = $("#asClosedAll", box); if (ca) ca.onclick = () => { AS.closedAll = !AS.closedAll; redraw(); };
-  decorate(box);
 }
 
 /* ---------- 종목 상세 창 ----------
@@ -653,15 +647,13 @@ function openHolding(tk) {
   const gapPct = isNum(avgLocal) && avgLocal > 0 && isNum(h.price) ? h.price / avgLocal - 1 : null;
   const maxQ = Math.max(1, ...paid.map(l => nz(l.qty)));
   const pts = paid.map(l => ({
-    t: l.buy_date, y: l.buy_price, r: 3 + 6 * Math.sqrt(nz(l.qty) / maxQ),
-    color: l.status === "매도" ? "var(--ink3)" : "var(--gold)",
-    tip: localPrice(l.buy_price, cur) + " x " + won(l.qty) + "주\n" + l.buy_date + " " + (l.acquire || "매수") +
-      (l.status === "매도" ? "\n" + (l.sell_date || "") + " 매도, 손익 " + signWon(l.pnl) + "원" : "\n들고 있음, 손익 " + signWon(l.pnl) + "원"),
+    d: l.buy_date, y: l.buy_price, r: 3.5 + 6 * Math.sqrt(nz(l.qty) / maxQ), color: l.status === "매도" ? "var(--c0)" : "var(--c4)",
+    tip: shortD(l.buy_date) + " " + (l.acquire || "매수") + "\n" + localPrice(l.buy_price, cur) + "\n" + won(l.qty) + "주\n" + (l.status === "매도" ? (l.sell_date || "") + " 매도, 손익 " : "들고 있음, 손익 ") + signWon(l.pnl) + "원",
   }));
-  const refs = [
-    isNum(h.price) ? { y: h.price, color: "var(--navy)" } : null,
-    isNum(avgLocal) && avgLocal > 0 ? { y: avgLocal, color: "var(--ink2)", dash: true } : null,
-  ].filter(Boolean);
+  const refs = [isNum(h.price) ? { y: h.price, name: "현재가 " + localPrice(h.price, cur), color: "var(--c1)" } : null, isNum(avgLocal) && avgLocal > 0 ? { y: avgLocal, name: "평단 " + localPrice(avgLocal, cur) } : null].filter(Boolean);
+  /* 두 기준선이 거의 겹치면 글씨도 겹친다. 하나로 적는다 */
+  if (refs.length === 2) { const ys = pts.map(p => p.y).concat(refs.map(r => r.y)), gap = Math.max(...ys) - Math.min(...ys); if (gap && Math.abs(refs[0].y - refs[1].y) / gap < 0.09) { refs[0].name = "현재가와 평단 " + localPrice(h.price, cur); refs[1].name = ""; } }
+  const tkTicks = Array.from(new Set(paid.map(l => l.buy_date.slice(0, 4)))).sort().map(y => ({ d: y + "-01-01", k: y }));
   const refN = refLotsOf(tk);
   const dv = dividendsOf(h);
   const dvBy = new Map();
@@ -687,11 +679,8 @@ function openHolding(tk) {
     (gapPct != null ? '<p class="foot">현재가 ' + localPrice(h.price, cur) + "는 평단 " + localPrice(avgLocal, cur) + "보다 <b class=\"" + signCls(gapPct) + '">' +
       Math.abs(Math.round(gapPct * 100)) + "% " + (gapPct >= 0 ? "위" : "아래") + "</b>입니다.</p>" : "") +
     (paid.length ? '<div class="sec"><h2>언제 얼마에 샀나</h2><span class="hint">점 크기는 수량</span></div>' +
-      dotTimeChart(pts, refs, { h: 190, fmt: v => cur === "KRW" ? wonS(v) : (Math.round(v * 100) / 100).toLocaleString("ko-KR"), label: h.name + " 매수 기록" }) +
-      '<div class="legend"><span><i style="background:var(--gold)"></i>들고 있는 묶음</span>' +
-      (closed.length ? '<span><i style="background:var(--ink3)"></i>판 묶음</span>' : "") +
-      (refs[0] ? '<span><i style="background:var(--navy)"></i>현재가 ' + localPrice(h.price, cur) + "</span>" : "") +
-      (isNum(avgLocal) && avgLocal > 0 ? '<span><i style="background:var(--ink2)"></i>평단 ' + localPrice(avgLocal, cur) + " (점선)</span>" : "") + "</div>" : "") +
+      viz({ type: "dots", time: true, pts, refs, h: 190, table: false, label: h.name + " 매수 기록", fy: v => cur === "KRW" ? shortWon(v) : (Math.round(v * 100) / 100).toLocaleString("ko-KR"), xt: tkTicks }) +
+      '<div class="legend"><span><i style="background:var(--c4)"></i>들고 있는 묶음</span>' + (closed.length ? '<span><i style="background:var(--c0)"></i>판 묶음</span>' : "") + "</div>" : "") +
     (open.length ? '<div class="sec"><h2>들고 있는 묶음</h2><span class="hint">' + open.length + "개, 매수일 순</span></div>" +
       '<div class="rows">' + open.map(lotRow).join("") + "</div>" : "") +
     (closed.length ? '<div class="sec"><h2>판 묶음</h2><span class="hint">' + closed.length + "개, 합 " + signWon(closedPnl) + "</span></div>" +
@@ -723,12 +712,14 @@ function assetIncome() {
     (first ? "<span>첫 연봉 대비 <b>+" + Math.round(grow * 100) + "%</b></span>" : "") +
     "<span>단계 <b>" + sal.length + "</b></span></div></div>";
 
+  const iso = d => /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0, 10) : /^\d{4}-\d{2}/.test(d) ? d.slice(0, 7) + "-01" : "";
+  const salPts = sal.filter(s => iso(s.date) && s.base).map(s => ({ t: iso(s.date), y: s.base, c: s.company })), salDays = salPts.map(p => p.t);
+  if (salPts.length) salPts.push({ t: todayISO(), y: salPts[salPts.length - 1].y, c: salPts[salPts.length - 1].c + ", 지금" }), salDays.push(todayISO());
   const curve = sal.length
     ? '<div class="card"><div class="sec"><h2>연봉 곡선</h2><span class="hint">계약 연봉이 바뀐 시점</span></div>' +
-      lineChart([{ color: "var(--gold)", dot: true, w: 2.4, pts: sal.map(s => ({ x: s.date, y: s.base })) }],
-        { h: 160, zero: false, label: x => x.slice(2, 7) }) +
-      '<div style="overflow-x:auto;margin-top:12px"><table class="tbl"><thead><tr>' +
-      "<th>회사</th><th>일시</th><th>계약 연봉</th><th>인상</th><th>사유</th></tr></thead><tbody>" +
+      timeChart([{ name: "", color: "var(--c4)", step: true, dot: true, pts: salPts }], { h: 180, table: false, label: "연봉 곡선", extra: i => { const d = salPts.filter(p => p.t <= salDays[i]).pop(); return d ? esc(d.c) : ""; } }) +
+      '<div class="tscroll" style="margin-top:12px"><table class="tbl"><thead><tr>' +
+      '<th>회사</th><th>일시</th><th class="n">계약 연봉</th><th class="n">인상</th><th>사유</th></tr></thead><tbody>' +
       sal.slice().reverse().map(s =>
         '<tr><td class="nm">' + esc(s.company) + "</td><td>" + esc(s.date) + '</td><td class="n">' + won(s.base) +
         '</td><td class="n ' + ((s.raise || 0) > 0 ? "pos" : "") + '">' + (s.raise ? "+" + (s.raise * 100).toFixed(1) + "%" : "-") +
@@ -740,12 +731,12 @@ function assetIncome() {
   const side = sideByYear();
   const sideCard = side.length
     ? '<div class="card"><div class="sec"><h2>본업 밖의 수입</h2><span class="hint">자산 시트의 사이드잡</span></div>' +
-      barsHTML(side.slice().reverse().map(s => ({ key: String(s.year).slice(2), mine: s.total, color: "var(--in)" })), {}) +
+      barsHTML(side.slice().reverse().map(s => ({ key: String(s.year).slice(2), t: s.year + "년", mine: s.total })), { h: 160, color: "var(--v-in)", label: "본업 밖의 수입", table: false }) +
       '<div class="rows" style="margin-top:12px">' + side.map(s =>
         '<div class="row"><div class="nm">' + s.year + "년</div>" +
         '<div class="amt">' + won(s.total) + "</div>" +
         '<div class="meta">' + s.items.slice(0, 4).map(i =>
-          "<span>" + esc(i.src) + " " + wonS(i.total) + "</span>").join("") + "</div></div>").join("") + "</div>" +
+          "<span>" + esc(i.src) + " " + won(i.total) + "</span>").join("") + "</div></div>").join("") + "</div>" +
       '<p class="foot">이 값은 가계부 수입과 겹칩니다. 더하지 마세요. ' +
       "황금여행사분은 가계부에 급여로, 멘토링분은 부수입으로 이미 들어가 있습니다. " +
       "여기서는 그 수입이 어느 수입원에서 왔는지만 보는 표입니다.</p></div>"
@@ -759,7 +750,7 @@ function assetIncome() {
   }).reverse();
   const ledgerCard = '<div class="card"><div class="sec"><h2>가계부에 적힌 수입</h2>' +
     '<span class="hint">이쪽이 실제로 들어온 돈</span></div>' +
-    '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>해</th><th>합계</th><th>급여</th><th>부수입</th><th>그 밖</th></tr></thead><tbody>' +
+    '<div style="overflow-x:auto"><table class="tbl"><thead><tr><th>해</th><th class="n">합계</th><th class="n">급여</th><th class="n">부수입</th><th class="n">그 밖</th></tr></thead><tbody>' +
     incByYear.map(r => {
       const g = k => (r.byS.find(x => x.key === k) || { mine: 0 }).mine;
       return "<tr><td>" + r.y + '</td><td class="n">' + won(r.total) + '</td><td class="n">' + won(g("급여")) +
@@ -779,11 +770,10 @@ function assetIncome() {
     }
     return incCache.get(y2)[k] || 0;
   };
-  const mixCard = ys2.length
-    ? '<div class="card"><div class="sec"><h2>수입이 어디서 왔나</h2><span class="hint">해마다 쌓아서</span></div>' +
-      stackHTML(ys2, incKeys, getInc, { h: 175 }) + "</div>"
+  const incCol = [3, 1, 7, 4, 2, 6], mixCard = ys2.length
+    ? '<div class="card"><div class="sec"><h2>수입이 어디서 왔나</h2><span class="hint">가계부, 해마다</span></div>' +
+      stackHTML(ys2.map(y => ({ k: y.slice(2), t: y + "년" })), incKeys.map((k, i) => ({ name: k, color: "var(--c" + incCol[i] + ")", v: ys2.map(y => getInc(y, k)) })), { h: 190, label: "수입이 어디서 왔나" }) + "</div>"
     : "";
 
-  box.innerHTML = hero + curve + mixCard + sideCard + ledgerCard;
-  decorate(box);
+  box.innerHTML = '<div class="cols"><div class="wide">' + hero + "</div>" + curve + mixCard + sideCard + ledgerCard + "</div>";
 }

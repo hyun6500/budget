@@ -1,381 +1,169 @@
 /* ===== js/main.js ===== */
-/* main.js - 켜기, 탭 옮기기, 달 고르기, 가리기와 밤 모드. */
+/* main.js - 켜기, 탭 옮기기, 달 고르기, 새로 읽기. 맨 마지막에 실린다 */
 FILEV.main = CONFIG.APP_VERSION;
 
-const RENDER = { month: renderMonth, ledger: renderLedger, spend: renderSpend, asset: renderAsset, hall: renderHall, add: renderAdd, search: renderSearch };
-const TITLE = { month: "이번 달", ledger: "원장", spend: "소비", asset: "자산", hall: "기록실", add: "입력", search: "찾기" };
-const DIRTY = { month: 1, ledger: 1, spend: 1, asset: 1, hall: 1, add: 1, search: 1 };
-const TABS = ["month", "ledger", "spend", "asset", "hall", "add", "search"];
-const BARTABS = ["month", "ledger", "spend", "asset", "hall"];
-let LASTTAB = "month";   /* 입력이나 찾기를 닫으면 돌아갈 곳 */
-
+const RENDER = { month: renderMonth, ledger: renderLedger, spend: renderSpend, asset: renderAsset, hall: renderHall, add: renderAdd, search: renderSearch, check: renderCheck };
+const TITLE = { month: "이번 달", ledger: "원장", spend: "소비", asset: "자산", hall: "기록실", add: "적기", search: "찾기", check: "장부 점검" };
+const DIRTY = { month: 1, ledger: 1, spend: 1, asset: 1, hall: 1, add: 1, search: 1, check: 1 };
 const NAV = { skip: false };
+
+function paintPage(t) { RENDER[t](); DIRTY[t] = 0; vizMount($("#p-" + t)); fitTreemaps($("#p-" + t)); }
 function goTab(t, viaPop) {
-  if ((t === "add" || t === "search") && S.tab !== t) LASTTAB = S.tab;
   const changed = S.tab !== t;
   S.tab = t;
   /* 기기의 뒤로가기가 앱 안에서 한 걸음 물러나게 한다 */
   if (!viaPop && changed) { try { history.pushState({ tab: t }, ""); } catch (e) { } }
-  $$("#tabbar button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
-  TABS.forEach(k => { $("#p-" + k).hidden = k !== t; });
+  $$("#tabbar button").forEach(b => { const on = b.dataset.tab === t; b.classList.toggle("on", on); if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  Object.keys(RENDER).forEach(k => { $("#p-" + k).hidden = k !== t; });
+  $("#findBtn").classList.toggle("on", t === "search");
   paintTitle();
-  /* 달 탭 줄은 없앴다. 제목 자체가 달을 고르는 단추다 */
-  $("#tabstrip").hidden = true;
-  $("#fab").hidden = (t === "add" || t === "search");
-  if (t === "search") DIRTY.search = 1;
-  if (DIRTY[t]) { RENDER[t](); DIRTY[t] = 0; }
-  decorate($("#p-" + t));
-  window.scrollTo({ top: 0, behavior: "instant" });
+  if (DIRTY[t] || t === "search") paintPage(t); else { vizMount($("#p-" + t)); fitTreemaps($("#p-" + t)); }
+  window.scrollTo(0, 0);
 }
-function renderAll() { Object.keys(DIRTY).forEach(k => DIRTY[k] = 1); RENDER[S.tab](); DIRTY[S.tab] = 0; decorate($("#p-" + S.tab)); }
+/** 자료가 바뀌었다. 지금 화면만 다시 그리고 나머지는 갈 때 그린다. 보던 자리는 지킨다 */
+function renderAll() {
+  Object.keys(DIRTY).forEach(k => { DIRTY[k] = 1; });
+  const y = window.scrollY;
+  paintTitle();
+  /* 찾기에서 글자를 치는 중이면 칸은 두고 결과만 다시 그린다. 통째로 그리면 자판이 내려간다 */
+  if (S.tab === "search" && $("#srQ")) { paintSearch(); DIRTY.search = 0; } else paintPage(S.tab);
+  window.scrollTo(0, y); stampCheck();
+}
 
-/* ---------- 달 고르기 ----------
-   예전에는 화면 맨 위에 달 탭이 백 개 넘게 가로로 깔려 있었다.
-   늘 보는 것은 이번 달 하나인데 띠 하나를 통째로 먹고 있었다.
-   제목을 눌러 여는 창으로 옮겼다. 창에서는 좁은 띠보다 넓게 보여 줄 수 있다. */
-const MONTHTABS = ["month", "ledger"];
-function monthPickable() {
-  return MONTHTABS.includes(S.tab) || (S.tab === "spend" && typeof SP !== "undefined" && SP.seg === "book");
-}
+/* ---------- 달 고르기 ---------- */
+const monthPickable = () => S.tab === "month" || S.tab === "ledger" || (S.tab === "spend" && SP.seg === "book");
 function paintTitle() {
   const t = $("#topTitle");
-  if (!t) return;
-  if (monthPickable()) {
-    t.innerHTML = esc(S.ym.slice(0, 4)) + "년 " + (+S.ym.slice(5, 7)) + "월<i>달 고르기</i>";
-    t.classList.add("mpick");
-    t.onclick = () => openMonthPick();
-  } else {
-    t.textContent = TITLE[S.tab];
-    t.classList.remove("mpick");
-    t.onclick = null;
-  }
+  if (!S.ready) { t.textContent = "주현 장부"; return; }
+  if (!monthPickable()) { t.textContent = TITLE[S.tab]; return; }
+  t.innerHTML = '<button type="button" aria-label="달 고르기">' + S.ym.slice(0, 4) + "년 " + (+S.ym.slice(5, 7)) + "월" + icon("아래") + "</button>";
+  t.firstChild.onclick = openMonthPick;
 }
-/* 이름은 그대로 두었다. 여기저기서 부르고 있어서다 */
-function paintTabs() { paintTitle(); }
+const paintTabs = paintTitle;
 
-function pickMonth(ym) {
+/** quiet 이 참이면 달만 바꾸고 그리지 않는다. 곧바로 다른 탭으로 갈 때 쓴다 */
+function pickMonth(ym, quiet) {
   S.ym = ym;
-  paintTitle();
-  DIRTY.month = DIRTY.ledger = DIRTY.spend = DIRTY.hall = 1;
-  RENDER[S.tab](); DIRTY[S.tab] = 0;
-  decorate($("#p-" + S.tab));
-  ensureHolidays(+S.ym.slice(0, 4)).then(got => {
-    if (got) { DIRTY.month = DIRTY.ledger = 1; RENDER[S.tab](); DIRTY[S.tab] = 0; }
-  });
+  DIRTY.month = DIRTY.ledger = DIRTY.spend = 1;
+  if (quiet) return;
+  paintTitle(); paintPage(S.tab);
+  ensureHolidays(+ym.slice(0, 4)).then(got => { if (got && monthPickable()) { DIRTY.month = DIRTY.ledger = 1; paintPage(S.tab); } });
 }
-
 function openMonthPick() {
-  const cur = ymOf(todayISO());
-  const ys = Array.from(new Set(S.rows.map(r => r.y))).filter(Boolean).sort().reverse();
+  const cur = ymOf(todayISO()), ys = years().reverse(), st = new Map();
   if (!ys.includes(cur.slice(0, 4))) ys.unshift(cur.slice(0, 4));
-  const allYM = Array.from(new Set(S.rows.map(r => r.ym))).filter(Boolean);
-  const maxOut = Math.max(1, ...(allYM.length ? allYM.map(m => monthStat(m).out) : [1]));
-
-  const paint = () => '<h2 style="font-size:16px;margin-bottom:2px">달 고르기</h2>' +
-    '<p style="font-size:11.5px;color:var(--ink3);margin:0 0 12px">막대 높이가 그 달 지출입니다. 기록이 없는 달은 흐립니다.</p>' +
-    '<div style="display:flex;gap:8px;margin-bottom:12px">' +
-    '<button class="btn ghost sm" data-jump="' + shiftYM(S.ym, -1) + '">지난달</button>' +
-    '<button class="btn ghost sm" data-jump="' + cur + '">이번 달</button>' +
-    '<button class="btn ghost sm" data-jump="' + shiftYM(S.ym, 1) + '">다음 달</button></div>' +
-    '<div class="mpwrap">' + ys.map(y => {
-      const cells = Array.from({ length: 12 }, (_, i) => {
-        const m = y + "-" + pad2(i + 1);
-        const st = monthStat(m);
-        const has = st.n > 0;
-        const h = has ? Math.max(6, Math.round(st.out / maxOut * 34)) : 0;
-        return '<button class="mp' + (m === S.ym ? " on" : "") + (m === cur ? " now" : "") +
-          (has ? "" : " off") + '" data-mp="' + m + '">' +
-          '<i style="height:' + h + 'px"></i>' +
-          '<b>' + (i + 1) + '</b>' +
-          '<em>' + (has ? wonS(st.out) : "") + "</em></button>";
-      }).join("");
-      return '<div class="mpy"><div class="yl">' + y + "</div>" +
-        '<div class="mpg">' + cells + "</div></div>";
-    }).join("") + "</div>" +
-    '<button class="btn ghost" id="mpNo" style="margin-top:12px">닫기</button>';
-
-  openModal(paint());
-  const body = $("#modalBody");
-  $$("[data-mp]", body).forEach(b => b.onclick = () => {
-    if (b.classList.contains("off") && b.dataset.mp !== ymOf(todayISO())) return;
-    closeModal(true); pickMonth(b.dataset.mp);
-  });
-  $$("[data-jump]", body).forEach(b => b.onclick = () => { closeModal(true); pickMonth(b.dataset.jump); });
+  S.rows.forEach(r => { const o = st.get(r.ym) || { n: 0, out: 0 }; o.n++; if (isOut(r)) o.out += r.mine; st.set(r.ym, o); });
+  const mx = Math.max(1, ...Array.from(st.values()).map(o => o.out));
+  openModal(sheetHead("달 고르기", "막대 높이가 그 달에 쓴 돈입니다.") + '<div class="btnrow" style="margin:0"><button class="btn ghost sm" data-mp="' + shiftYM(S.ym, -1) + '">앞 달</button><button class="btn ghost sm" data-mp="' + shiftYM(S.ym, 1) + '">다음 달</button><button class="btn ghost sm" data-mp="' + cur + '">이번 달</button><button class="btn ghost sm" data-mp="' + shiftYM(S.ym, -12) + '">한 해 전</button></div><div class="mpwrap">' +
+    ys.map(y => '<div class="mpy"><div class="yl">' + y + '</div><div class="mpg">' + Array.from({ length: 12 }, (_, i) => {
+      const m = y + "-" + pad2(i + 1), o = st.get(m);
+      return '<button class="mp' + (m === S.ym ? " on" : "") + (m === cur ? " now" : "") + (o || m === cur ? "" : " off") + '" data-mp="' + m + '"' + (o || m === cur ? "" : " disabled") + '><i style="height:' + (o ? Math.max(4, Math.round(o.out / mx * 34)) : 0) + 'px"></i><b>' + (i + 1) + "</b><em>" + (o ? wonS(o.out) : "") + "</em></button>";
+    }).join("") + "</div></div>").join("") + '</div><div class="btnrow"><button class="btn ghost" id="mpNo">닫기</button></div>');
+  const lim = lgLimits();
+  $$("[data-mp]", $("#modalBody")).forEach(b => { if (b.dataset.mp < lim.min || b.dataset.mp > lim.max) b.disabled = true; b.onclick = () => { closeModal(true); pickMonth(b.dataset.mp); window.scrollTo(0, 0); }; });
   $("#mpNo").onclick = () => closeModal(true);
-  const on = $(".mp.on", body);
-  if (on && on.scrollIntoView) on.scrollIntoView({ block: "center" });
+  const on = $(".mp.on", $("#modalBody")), w = $(".mpwrap"); if (on && w) w.scrollTop = on.closest(".mpy").offsetTop - w.offsetTop - 40;
 }
 
-/* ---------- 찾은 줄로 건너가기 ----------
-   찾기에서 줄을 누르면 그 줄이 있는 달로 원장을 옮기고, 표를 그린 뒤에 그 줄을 짚어 준다.
-   빈 날을 접어 둔 상태거나 다른 달을 보고 있으면 아무리 스크롤해도 없는 줄이라
-   달을 먼저 맞추고 접힘을 푼 다음에 찾는다. */
+/** 그 줄이 있는 달의 원장으로 가서 줄을 짚어 준다 */
 function jumpToRow(no) {
-  const r = S.rows.find(x => x.no === +no);
+  const r = rowByNo(no);
   if (!r) return toast("그 줄을 찾지 못했습니다");
-  if (S.ym !== r.ym) {
-    S.ym = r.ym;
-    DIRTY.month = DIRTY.ledger = DIRTY.spend = DIRTY.hall = 1;
-  }
-  if (typeof LG !== "undefined") LG.hideEmpty = false;
-  DIRTY.ledger = 1;
-  goTab("ledger");
-  paintTitle();
+  if (r.ym > ymOf(todayISO())) return openEdit(r);
+  pickMonth(r.ym, true); goTab("ledger");
   setTimeout(() => {
-    const tr = $('#p-ledger tr[data-no="' + no + '"]');
-    if (!tr) { toast("원장에서 그 줄을 못 찾았습니다"); return; }
-    try { tr.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { tr.scrollIntoView(); }
-    tr.classList.add("hit");
-    clearTimeout(jumpToRow._t);
-    jumpToRow._t = setTimeout(() => tr.classList.remove("hit"), 4000);
-  }, 90);
+    const n = $('#p-ledger .lrow[data-no="' + no + '"]');
+    if (!n) return;
+    n.scrollIntoView({ block: "center" }); n.classList.add("hit");
+    clearTimeout(jumpToRow.t); jumpToRow.t = setTimeout(() => n.classList.remove("hit"), 4500);
+  }, 60);
 }
 
 function stamp() {
-  const n = Object.keys(FILEV).length;
-  const bad = Object.values(FILEV).some(v => v !== CONFIG.APP_VERSION);
-  let s = CONFIG.APP_VERSION + " (" + n + "/" + n + ")";
-  if (S.rows.length) s += " 가계부 " + won(S.rows.length) + "줄";
-  if (A.data) s += " 자산 " + esc(assetAsOf());
-  if (bad) s += ' <span class="bad">구버전 파일이 섞였습니다</span>';
-  if (S.server && S.server !== CONFIG.SERVER_EXPECTED)
-    s += ' <span class="bad">서버 ' + esc(S.server) + " 불일치, Code.gs 를 새 버전으로 다시 배포하세요</span>";
-  $("#stamp").innerHTML = s;
+  const n = Object.keys(FILEV).length, bad = Object.values(FILEV).some(v => v !== CONFIG.APP_VERSION), el = $("#stamp");
+  let s = esc(CONFIG.APP_VERSION) + ", " + won(S.rows.length) + "줄";
+  if (bad) s += '<br><span class="bad">옛 파일이 섞였습니다. 새로고침을 세게 해 주세요</span>';
+  if (S.server && S.server !== CONFIG.SERVER_EXPECTED) s += '<br><span class="bad">서버가 ' + esc(S.server) + " 판입니다. Code.gs 를 [배포 관리 > 연필 > 새 버전 > 배포] 로 다시 배포해 주세요</span>";
+  el.innerHTML = s; el.dataset.files = n;
 }
 
-/* 가리기와 밤 모드는 이 기기에만 남는다 */
-function loadPrefs() {
-  try {
-    if (localStorage.getItem("jh_hush") === "1") document.body.classList.add("hush");
-    if (localStorage.getItem("jh_day") === "1") document.body.classList.add("day");
-  } catch (e) { }
-  paintPrefs();
-  paintBarIcons();
-}
-function paintPrefs() {
-  const h = document.body.classList.contains("hush"), d = document.body.classList.contains("day");
-  const hb = $("#hushBtn"), db = $("#dayBtn");
-  if (hb) { hb.textContent = h ? "가림" : "보임"; hb.classList.toggle("open", h); }
-  if (db) { db.textContent = d ? "밤" : "낮"; db.classList.toggle("open", d); }
-}
-/* 하단 탭바 아이콘은 한 번만 그린다 */
-function paintBarIcons() {
-  $$("#tabbar button").forEach(b => {
-    if (b.querySelector("svg")) return;
-    b.insertAdjacentHTML("afterbegin", icon(b.dataset.ic));
-  });
-}
-
-/* ---------- 머리글 아이콘 ----------
-   화면마다 문자열을 고치는 대신, 다 그린 뒤에 제목을 보고 앞에 붙인다. */
-const HEAD_ICON = {
-  "읽어 보면": "잎", "지금 가진 것": "자산", "무엇과 견주면": "그래프", "어디에 썼나": "그래프",
-  "날마다": "달력", "큰 지출": "별", "달마다": "그래프", "달별 표": "달력",
-  "대분류 흐름": "그래프", "소분류 순위": "그래프", "자주 간 곳": "지갑", "해마다": "달력",
-  "내 물가": "그래프", "버릇": "시계", "매달 나가는 것": "시계", "이 달 통계": "그래프",
-  "모아 온 길": "자산", "왜 늘었나": "그래프", "무엇으로 가지고 있나": "자산", "한눈에 보기": "별",
-  "얼마나 빨리 꺼낼 수 있나": "시계", "종목 지도": "그래프", "넣은 돈과 지금 잔고": "자산",
-  "예적금 만기": "시계", "카드 캐시백": "지갑", "매매 성적표": "그래프", "끝낸 거래": "그래프",
-  "들고 있는 것": "지갑", "비상장": "별", "무엇에 넣었나": "그래프", "연봉 곡선": "그래프",
-  "본업 밖의 수입": "수입", "가계부에 적힌 수입": "수입", "기록": "별",
-  "가장 큰 지출 열 개": "별", "단골": "사람", "부모님께": "사람", "숨은 절약": "잎",
-  "누구에게": "사람", "누구와": "사람", "무엇에": "그래프", "큰 기록": "별",
-  "화면이나 글로 넣기": "더하기", "직접 적기": "더하기",
-  "찾기": "찾기", "찾은 것": "찾기", "줄": "지갑", "언제 만났나": "달력",
-  "계좌별 현황": "지갑", "배당 받은 곳": "수입", "무엇에서 벌고 잃었나": "그래프", "오래 들수록 나았나": "시계",
-  "시트에서 확인할 것": "찾기",
-};
-function decorate(box) {
-  $$(".sec h2", box).forEach(h2 => {
-    if (h2.querySelector("svg")) return;
-    const t = h2.textContent.trim();
-    const k = HEAD_ICON[t] || (/원장$/.test(t) ? "달력" : null);
-    if (k) h2.insertAdjacentHTML("afterbegin", icon(k));
-  });
-}
-
+/* ---------- 켜기 ---------- */
+function seatMonth() { const cur = ymOf(todayISO()); if (!S.ym || S.ym > cur || !S.rows.some(r => r.ym === S.ym)) S.ym = S.rows.some(r => r.ym === cur) || !S.rows.length ? cur : S.rows[S.rows.length - 1].ym; }
 async function boot() {
-  loadPrefs();
-  holLoad();
-
-  /* 지난번 자료가 기기에 있으면 그걸로 먼저 그린다. 기다리는 시간이 없어진다 */
-  const cached = cacheLoad();
   let painted = false;
-  if (cached) {
-    try {
-      seatData(cached);
-      const months = Array.from(new Set(S.rows.map(r => r.ym))).sort();
-      const cur = ymOf(todayISO());
-      S.ym = months.includes(cur) ? cur : (months[months.length - 1] || cur);
-      paintTabs(); goTab("month"); stamp();
-      showStale(cached.at);
-      painted = true;
-    } catch (e) { painted = false; }
+  const cached = cacheLoad();
+  if (cached) { try { seatData(cached); seatMonth(); goTab(S.tab === "add" ? "add" : "month", true); stamp(); showStale(cached.at); painted = true; } catch (e) { painted = false; } }
+  if (!painted) $("#p-month").innerHTML = '<div class="card bare"><div class="skel" style="width:34%"></div><div class="skel" style="height:44px;width:72%;margin:14px 0"></div><div class="skel" style="width:56%"></div></div>';
+  try { await loadAll(); }
+  catch (e) {
+    if (e.kind === "locked") { cacheDrop(); hideStale(); S.rows = []; S.ready = false; S.readLock = true; goTab("month", true); showUnlock(); return; }
+    if (painted) { failStale(e); return; }        /* 담아 둔 것으로 이미 그려 놓았으면 화면을 망치지 않는다 */
+    showConnError(e); return;
   }
-  if (!painted) {
-    $("#p-month").innerHTML = '<div class="card"><div class="skel" style="width:40%"></div>' +
-      '<div class="skel" style="height:38px;margin:12px 0"></div>' +
-      '<div class="skel" style="width:70%"></div></div>';
-  }
-
-  try {
-    await loadAll();
-  } catch (e) {
-    /* 담아 둔 것으로 이미 그려 놓았으면 화면을 망치지 않는다.
-       다만 띠가 [새로 읽는 중] 인 채로 굳어 있으면 안 되므로 무슨 일인지 적어 준다 */
-    if (painted) { failStale(e); toast("새 자료를 못 받았습니다. 지난번 것을 보고 있습니다"); return; }
-    showConnError(e); stamp(); return;
-  }
-
-  const months = Array.from(new Set(S.rows.map(r => r.ym))).sort();
-  const cur = ymOf(todayISO());
-  if (!painted || !months.includes(S.ym)) S.ym = months.includes(cur) ? cur : (months[months.length - 1] || cur);
-  paintTabs();
-  if (painted) { renderAll(); hideStale(); } else { goTab("month"); }
-  stamp();
-  ensureHolidays(+S.ym.slice(0, 4)).then(got => {
-    if (got) { DIRTY.month = DIRTY.ledger = 1; RENDER[S.tab](); DIRTY[S.tab] = 0; }
-  });
+  seatMonth(); hideStale();
+  if (painted) { if (!(S.tab === "add" && ADD.H)) renderAll(); } else goTab("month", true);
+  stamp(); stampCheck();
+  ensureHolidays(+S.ym.slice(0, 4)).then(got => { if (got) { DIRTY.month = DIRTY.ledger = 1; if (monthPickable() && $("#modal").hidden) paintPage(S.tab); } });
 }
-
-/** 지난번 자료를 보고 있다는 띠 */
-function showStale(at) {
-  const mins = Math.round((Date.now() - (at || 0)) / 60000);
-  const when = mins < 60 ? mins + "분 전" : Math.round(mins / 60) + "시간 전";
+function staleBar(html, bad) {
   let el = $("#staleBar");
-  if (!el) {
-    el = document.createElement("div");
-    el.id = "staleBar";
-    $("#main").insertAdjacentElement("beforebegin", el);
-  }
-  el.innerHTML = '<span class="dot"></span>' + when + " 자료를 먼저 보여 드립니다. 새로 읽는 중입니다.";
-  el.hidden = false;
+  if (!el) { el = document.createElement("div"); el.id = "staleBar"; $("#main").insertAdjacentElement("beforebegin", el); }
+  el.className = bad ? "bad" : ""; el.innerHTML = '<span class="dot"></span><span>' + html + "</span>"; el.hidden = false;
+  return el;
 }
+function showStale(at) { const m = Math.round((Date.now() - (at || 0)) / 60000); staleBar((m < 1 ? "방금" : m < 60 ? m + "분 전" : m < 2880 ? Math.round(m / 60) + "시간 전" : Math.round(m / 1440) + "일 전") + " 장부입니다. 새로 읽는 중"); }
 function hideStale() { const el = $("#staleBar"); if (el) el.hidden = true; }
-/** 새로 읽기에 실패했을 때. 띠를 [읽는 중] 으로 남겨 두지 않는다 */
 function failStale(e) {
-  const el = $("#staleBar");
-  if (!el) return;
-  el.classList.add("bad");
-  el.innerHTML = '<span class="dot"></span>지난번 자료를 보고 있습니다. ' +
-    esc(String(e && e.message || "새로 읽지 못했습니다")) +
-    ' <button id="staleGo" type="button">다시 읽기</button>';
-  el.hidden = false;
-  const b = $("#staleGo");
-  if (b) b.onclick = () => { el.classList.remove("bad"); el.innerHTML = '<span class="dot"></span>새로 읽는 중입니다.'; refetch(); };
+  const el = staleBar("지난번 장부입니다. " + esc(String(e && e.message || "새로 읽지 못했습니다")), true);
+  el.insertAdjacentHTML("beforeend", '<button type="button">다시 읽기</button>');
+  el.querySelector("button").onclick = () => { staleBar("새로 읽는 중"); reload(); };
+}
+/** 시트를 처음부터 다시 읽는다 */
+async function reload() {
+  toast("새로 읽는 중", 8000);
+  A.loaded = false; A.denied = false; A.data = null;
+  try { await loadAll(true); hideStale(); renderAll(); stamp(); toast("새로 읽었습니다"); }
+  catch (e) { if (S.rows.length) failStale(e); toast("못 읽었습니다: " + String(e && e.message || e), 4000); }
 }
 
-/** 다시 읽기. 갱신 단추와 띠의 단추가 함께 쓴다 */
-async function refetch() {
-  try {
-    await loadAll(true);
-    paintTabs(); renderAll(); stamp(); hideStale();
-    toast("최신입니다");
-  } catch (e) {
-    failStale(e);
-    toast("못 받았습니다: " + String(e && e.message || e));
-  }
-}
-
-/* ---------- 못 닿았을 때 ----------
-   그냥 실패했다고만 하면 어디를 봐야 할지 알 수 없다.
-   지금 쓰고 있는 주소를 그대로 보여 주고, 한 번에 열어 볼 수 있게 한다. */
+/** 처음부터 못 닿았을 때. 지금 쓰는 주소를 그대로 보여 주고 한 번에 열어 볼 수 있게 한다 */
 function showConnError(e) {
-  const url = CONFIG.APPS_SCRIPT_URL || "";
-  const msg = String(e && e.message || e);
-  const empty = !url;
-  const fetchFail = /Failed to fetch|NetworkError|Load failed/i.test(msg);
-
-  const lib = /\/macros\/library\//.test(url);
-  const noExec = url && !/\/exec$/.test(url);
-
-  const tips = empty
-    ? ["<b>js/config.js 의 APPS_SCRIPT_URL 이 비어 있습니다.</b> 배포 관리에서 웹 앱 URL 을 복사해 넣어 주세요."]
-    : lib
-      ? [
-        "<b>이 주소는 웹 앱 주소가 아니라 라이브러리 주소입니다.</b> " +
-        "주소에 <b>/macros/library/</b> 가 들어 있으면 그렇습니다. 이 주소로는 앱이 시트에 닿을 수 없습니다.",
-        "[배포 > 배포 관리] 를 열면 오른쪽에 <b>웹 앱</b> 칸과 <b>라이브러리</b> 칸이 따로 있습니다. " +
-        "<b>웹 앱</b> 칸 아래 URL 옆의 [복사] 를 눌러 주세요. 라이브러리 쪽 [복사] 를 누른 것 같습니다.",
-        "맞는 주소는 <b>/exec</b> 로 끝납니다. " +
-        "<b>https://script.google.com/macros/s/AKfycb.../exec</b> 모양입니다. 배포 ID 도 아닙니다.",
-        "고친 뒤 GitHub 에 올리고 새로고침을 세게 해 주세요. (윈도우 Ctrl+Shift+R, 맥 Cmd+Shift+R)",
-      ]
-      : noExec
-        ? [
-          "<b>이 주소는 /exec 로 끝나지 않습니다.</b> 웹 앱 주소가 아닐 수 있습니다.",
-          "[배포 > 배포 관리] 의 <b>웹 앱</b> 칸 아래 URL 옆 [복사] 로 가져온 주소여야 합니다. " +
-          "배포 ID 나 라이브러리 주소가 아닙니다.",
-          "맞는 모양은 <b>https://script.google.com/macros/s/AKfycb.../exec</b> 입니다.",
-        ]
-        : fetchFail
-      ? [
-        "<b>아래 주소를 새 탭에서 열어 보세요.</b> JSON 이 보이면 서버는 살아 있는 것이고, 문제는 주소가 다르거나 낡은 것입니다. 로그인 화면이 뜨면 배포의 액세스 권한이 '모든 사용자' 가 아닙니다.",
-        "<b>배포가 여럿이면 주소가 어긋나기 쉽습니다.</b> [배포 > 배포 관리] 에서 <b>활성</b> 배포의 웹 앱 URL 을 복사해, 아래 주소와 글자 하나까지 같은지 보세요. 보관처리된 배포의 주소는 응답하지 않습니다.",
-        "<b>브라우저가 옛 config.js 를 들고 있을 수 있습니다.</b> 새로고침을 세게 해 주세요. (윈도우 Ctrl+Shift+R, 맥 Cmd+Shift+R)",
-        "<b>파일을 두 번 누르지 말고</b> GitHub Pages 주소로 여세요. file:// 로 열면 막힙니다.",
-      ]
-        : ["서버가 대답은 했지만 거절했습니다. Apps Script 실행 기록에서 오류를 보실 수 있습니다."];
-
-  $("#p-month").innerHTML =
-    '<div class="card"><h2 style="font-size:15px;margin-bottom:10px">아직 시트에 닿지 못했습니다</h2>' +
-    '<div style="font-size:12.5px;color:var(--ink3);margin-bottom:6px">앱이 쓰고 있는 주소</div>' +
-    '<div style="font-family:var(--mono);font-size:11px;word-break:break-all;background:var(--soft);' +
-    'border:1px solid var(--line);border-radius:10px;padding:10px;line-height:1.5">' +
-    (url ? esc(url) : "(비어 있음)") + "</div>" +
-    (url ? '<a class="btn" id="openExec" href="' + esc(url) + '" target="_blank" rel="noopener" ' +
-      'style="display:block;text-align:center;text-decoration:none;margin-top:10px">이 주소를 새 탭에서 열어 보기</a>' : "") +
-    '<div style="font-size:11px;color:var(--ink3);margin-top:14px">브라우저가 알려 준 것</div>' +
-    '<div style="font-size:12px;color:var(--out);font-weight:600;margin-top:2px">' + esc(msg) + "</div>" +
-    '<div style="height:14px"></div>' +
-    '<div class="ins">' + tips.map((t, i) =>
-      '<div class="i"><span class="k">' + (i + 1) + '</span><div>' + t + "</div></div>").join("") +
-    "</div></div>";
+  const url = CONFIG.APPS_SCRIPT_URL || "", lib = /\/macros\/library\//.test(url), exec = /\/exec$/.test(url);
+  const tips = !url ? ["js/config.js 의 APPS_SCRIPT_URL 이 비어 있습니다. [배포 > 배포 관리] 의 <b>웹 앱</b> 칸에서 주소를 복사해 넣어 주세요."]
+    : lib ? ["라이브러리 주소가 들어 있습니다. [배포 > 배포 관리] 오른쪽의 <b>웹 앱</b> 칸 주소여야 합니다."] : !exec ? ["웹 앱 주소는 <b>/exec</b> 로 끝납니다. 배포 ID 가 들어 있는지 보세요."]
+      : ["아래 주소를 새 탭에서 열어 보세요. 글자가 보이면 서버는 살아 있습니다. 구글 로그인 화면이 뜨면 배포의 액세스 권한이 [모든 사용자] 가 아닙니다.", "[배포 > 배포 관리] 의 <b>활성</b> 배포 주소와 글자 하나까지 같은지 보세요.", "옛 파일이 남아 있을 수 있습니다. 새로고침을 세게 해 주세요."];
+  $("#p-month").innerHTML = '<div class="card bare"><div class="shead"><h2>시트에 닿지 못했습니다</h2><p>' + esc(String(e && e.message || e)) + '</p></div><div class="ins">' + tips.map(t => '<div class="i">' + t + "</div>").join("") + '</div><p class="foot" style="word-break:break-all">' + (url ? esc(url) : "주소 없음") + '</p><div class="btnrow"><button class="btn" id="ceGo">다시 읽기</button>' + (url ? '<a class="btn ghost" style="display:flex;align-items:center;justify-content:center;text-decoration:none" target="_blank" rel="noopener" href="' + esc(url) + '">주소 열어 보기</a>' : "") + "</div></div>";
+  $("#ceGo").onclick = boot;
 }
 
-/* 붙이기 */
-$$("#tabbar button").forEach(b => b.onclick = () => goTab(b.dataset.tab));
+/* ---------- 붙이기 ---------- */
+$$("[data-ic]").forEach(b => b.insertAdjacentHTML("afterbegin", icon(b.dataset.ic)));
+$$("#tabbar button").forEach(b => b.onclick = () => {
+  const t = b.dataset.tab;
+  /* 이미 그 탭이면 맨 위로. 이번 달 탭은 늘 이번 달로 돌아온다 */
+  if (S.tab === t) { const cur = ymOf(todayISO()); if ((t === "month" || t === "ledger") && S.ready && S.ym !== cur) pickMonth(cur); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+  if (S.ready) goTab(t);
+});
+$("#findBtn").onclick = () => { if (!S.ready) return; if (S.tab === "search") history.back(); else goTab("search"); };
+$("#setBtn").onclick = () => openSettings();
+$("#hushBtn").onclick = () => setHush(!document.body.classList.contains("hush"));
 try { history.replaceState({ tab: "month" }, ""); } catch (e) { }
 window.addEventListener("popstate", e => {
   if (NAV.skip) { NAV.skip = false; return; }
   const st = e.state || {};
-  /* 창이 열려 있으면 창부터 닫는다 */
-  if (!$("#modal").hidden && !st.m) { closeModal(true, true); return; }
-  if (st.tab && st.tab !== S.tab) goTab(st.tab, true);
-  else if (!st.tab && S.tab !== "month") goTab("month", true);
+  if (!$("#modal").hidden && !st.m) { closeModal(false, true); return; }     /* 창이 열려 있으면 창부터 닫는다 */
+  if ((st.tab || "month") !== S.tab && S.ready) goTab(st.tab || "month", true);
 });
-$("#fab").onclick = () => goTab("add");
-$("#findBtn").onclick = () => goTab("search");
-$("#reloadBtn").onclick = async () => {
-  toast("다시 읽는 중");
-  A.loaded = false; A.denied = false; A.data = null;
-  /* 예전에는 여기에 try 가 없어서, 못 읽으면 아무 말도 없이 [다시 읽는 중] 에서 멈췄다 */
-  await refetch();
-};
-$("#lockBtn").onclick = () => { if (authAlive()) authLock(); else ensureAuth(); };
-$("#hushBtn").onclick = () => {
-  document.body.classList.toggle("hush");
-  try { localStorage.setItem("jh_hush", document.body.classList.contains("hush") ? "1" : "0"); } catch (e) { }
-  paintPrefs();
-};
-$("#dayBtn").onclick = () => {
-  document.body.classList.toggle("day");
-  try { localStorage.setItem("jh_day", document.body.classList.contains("day") ? "1" : "0"); } catch (e) { }
-  paintPrefs();
-  renderAll();          /* 그래프의 색이 CSS 변수를 따르므로 다시 그린다 */
-};
-$("#modal").onclick = e => { if (e.target.id === "modal") closeModal(); };
-document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#modal").hidden) closeModal(); });
+$("#modal").onclick = e => { if (e.target.id === "modal" || e.target.className === "sheetwrap") closeModal(); };
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("#modal").hidden) return closeModal();
+  if ((e.key === "Enter" || e.key === " ") && e.target.getAttribute && e.target.getAttribute("role") === "button" && e.target.tagName !== "BUTTON" && !e.target.hasAttribute("data-open")) { e.preventDefault(); e.target.click(); }
+});
 document.addEventListener("visibilitychange", () => { if (!document.hidden) paintLock(); });
 
-/* 어느 화면이 그래프를 새로 그리든 늘어난 글씨를 되돌린다. 화면마다 부르지 않아도 되게 한 자리에서 지켜본다 */
-if (typeof MutationObserver === "function") {
-  let usT = 0;
-  new MutationObserver(() => {
-    if (usT) return;
-    usT = requestAnimationFrame(() => { usT = 0; unstretchAll(document); fitTreemaps(document); });
-  }).observe(document.body, { childList: true, subtree: true });
-}
+/* 어느 화면이 그래프를 새로 끼워 넣든 여기서 그린다. 화면마다 부르지 않아도 된다 */
+let vmT = 0;
+new MutationObserver(() => { if (!vmT) vmT = requestAnimationFrame(() => { vmT = 0; vizMount(document); fitTreemaps(document); }); }).observe(document.body, { childList: true, subtree: true });
 
-paintLock();
-boot();
+try { if (localStorage.getItem("jh_day") === "1") setDay(true); if (localStorage.getItem("jh_hush") === "1") setHush(true); } catch (e) { }
+holLoad(); paintLock(); boot();

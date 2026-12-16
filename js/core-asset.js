@@ -293,6 +293,36 @@ function depositSteps() {
   return pts;
 }
 
+/** 끝낸 거래를 종목마다. 시트 1.재테크 의 [종료 거래 성적] 표(자산 시트 v9)와 같은 규칙이다.
+    내 계좌의 매도 묶음만 티커로 묶어 매수금액(R)과 매도금액(U)을 더하고, 실현 손익 = 매도금액 - 매수금액.
+    배당은 그 종목을 아직 들고 있으면 넣지 않는다(보유 종목 쪽에 있음). 다 판 종목만 1-2 의 배당을 티커로 더한다.
+    거래 기간은 판 묶음의 첫 매수 달 ~ 마지막 매도 달. 배당 포함 손익이 낮은 순. 같으면 1-1 에 먼저 나온 종목이 앞 */
+function closedByTicker() {
+  const lots = myLots();
+  const held = new Set(lots.filter(l => l.status !== "매도").map(l => String(l.ticker)));
+  const m = new Map();
+  for (const l of lots) {
+    if (l.status !== "매도") continue;
+    const k = String(l.ticker);
+    const o = m.get(k) || { ticker: k, name: l.name || k, theme: l.theme || "", n: 0, qty: 0, cost: 0, value: 0, first: "", last: "" };
+    o.n++; o.qty += nz(l.qty); o.cost += nz(l.cost); o.value += nz(l.value);
+    const b = String(l.buy_date || "").slice(0, 7), sd = String(l.sell_date || "").slice(0, 7);
+    if (b && (!o.first || b < o.first)) o.first = b;
+    if (sd && (!o.last || sd > o.last)) o.last = sd;
+    m.set(k, o);
+  }
+  const divs = ((A.data && A.data.cash) || []).filter(isMine).filter(c => c.kind === "배당");
+  const rows = Array.from(m.values()).map(o => {
+    const h = held.has(o.ticker);
+    const div = h ? null : divs.filter(c => String(c.ticker) === o.ticker).reduce((t, c) => t + nz(c.amount), 0);
+    const realized = o.value - o.cost;
+    return Object.assign(o, { held: h, div, realized, ret: o.cost ? realized / o.cost : null, total: realized + (div || 0) });
+  }).sort((a, b) => a.total - b.total);
+  const sum = k => rows.reduce((t, r) => t + nz(r[k]), 0);
+  return { rows, n: sum("n"), cost: sum("cost"), value: sum("value"), realized: sum("realized"), div: sum("div"), total: sum("total"),
+    win: rows.filter(r => r.total > 0).length, lose: rows.filter(r => r.total < 0).length };
+}
+
 /** 한 종목의 매매 묶음과 배당. 묶음은 티커로, 배당은 1-2 에 티커가 비어 있는 줄이 많아 이름으로도 찾는다 */
 function lotsOf(ticker) { return myLots().filter(l => String(l.ticker) === String(ticker)); }
 /** 참고용 계좌의 같은 종목 묶음. 상세 창에서 뺐다고 알릴 때만 센다 */
@@ -325,40 +355,34 @@ function sideByYear() {
    통계 신호를 찾아 한국어 문장으로 바꾼다. 점수가 높은 것 몇 개만 내보낸다. */
 const INSIGHT = (() => {
 
-  function bigAvg(big, exceptYM, n) {
-    const ms = Array.from(new Set(S.rows.map(r => r.ym))).filter(m => m && m !== exceptYM && m < exceptYM).sort().slice(-(n || 12));
-    if (!ms.length) return 0;
-    let s = 0;
-    for (const m of ms) s += sumMine(monthRows(m), r => isOut(r) && (r.big || "기타") === big);
-    return s / ms.length;
+  /* 견줄 값은 지난 열두 달 같은 날까지의 평균이다.
+     예전에는 한 달 평균에 지난 날의 비율을 곱했다. 월세처럼 달 앞쪽에 몰리는 것은 늘 [늘었다] 로 나왔다 */
+  function bigAvg(big, ym, dn) {
+    const ms = Array.from({ length: 12 }, (_, i) => shiftYM(ym, -1 - i)).filter(m => monthRows(m).length);
+    return ms.length ? ms.reduce((a, m) => a + sumMine(monthRows(m), r => isOut(r) && (r.big || "기타") === big && +r.date.slice(8, 10) <= dn), 0) / ms.length : 0;
   }
-
-  /* 진행 중인 달이면 지난 날 비율만큼 평균을 깎아서 견준다 */
-  function fraction(ym) {
-    if (ym !== ymOf(todayISO())) return 1;
-    const d = new Date(), last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    return Math.min(1, d.getDate() / last);
-  }
+  /* 이름 뒤에 붙는 조사만 */
+  const jp = (w, p) => josa(w, p).slice(String(w).trim().length);
 
   function build(ym) {
     const out = [];
     const rs = monthRows(ym), now = monthStat(ym), prev = monthStat(shiftYM(ym, -1));
     const partial = ym === ymOf(todayISO());
-    const frac = fraction(ym);
+    const dn = partial ? +todayISO().slice(8, 10) : 31;
 
     /* 0. 이 달에 돌려받은 돈. 지출이 줄어 보이는 까닭을 먼저 밝힌다 */
     if (now.refund > 0) {
       out.push({
         score: 58, kind: "down", tag: "환불",
         html: "이 달에 <b>" + won(now.refund) + "원</b>을 돌려받았습니다 (" + now.refundN +
-          "건). 위의 지출 금액은 이미 그만큼 빠진 값입니다.",
+          "건). 쓴 돈은 이미 그만큼 빠진 값입니다.",
       });
     }
 
     /* 1. 대분류 급등, 급락 */
     for (const b of byKey(rs.filter(isOut), r => r.big || "기타")) {
       if (b.mine < 0) continue;        /* 환불이 더 큰 달은 늘고 줄고를 따질 자리가 아니다 */
-      const avg = bigAvg(b.key, ym) * frac;
+      const avg = bigAvg(b.key, ym, dn);
       if (avg < 20000 && b.mine < 30000) continue;
       if (!avg) continue;
       const d = (b.mine - avg) / avg;
@@ -372,18 +396,18 @@ const INSIGHT = (() => {
         tag: d > 0 ? "늘었다" : "줄었다",
         html: d > 0
           ? (d >= 2
-            ? "<b>" + esc(b.key) + "</b>가 평소의 <b>" + (d + 1).toFixed(1) + "배</b>입니다." + why
-            : "<b>" + esc(b.key) + "</b>가 평소보다 <b>" + Math.round(d * 100) + "%</b> 늘었습니다." + why)
-          : "<b>" + esc(b.key) + "</b>를 평소보다 <b>" + Math.round(-d * 100) + "%</b> 덜 썼습니다.",
+            ? "<b>" + esc(b.key) + "</b>" + jp(b.key, "이/가") + " 평소의 <b>" + (d + 1).toFixed(1) + "배</b>입니다." + why
+            : "<b>" + esc(b.key) + "</b>" + jp(b.key, "이/가") + " 평소보다 <b>" + Math.round(d * 100) + "%</b> 늘었습니다." + why)
+          : "<b>" + esc(b.key) + "</b>" + jp(b.key, "을/를") + " 평소보다 <b>" + Math.round(-d * 100) + "%</b> 덜 썼습니다.",
       });
     }
 
     /* 2. 석 달 내리 줄어든 대분류 */
     const ms4 = [shiftYM(ym, -3), shiftYM(ym, -2), shiftYM(ym, -1), ym];
-    for (const b of byKey(rs.filter(isOut), r => r.big || "기타")) {
+    if (!partial) for (const b of byKey(rs.filter(isOut), r => r.big || "기타")) {
       const seq = ms4.map(m => sumMine(monthRows(m), r => isOut(r) && (r.big || "기타") === b.key));
       if (seq.every(v => v > 10000) && seq[0] > seq[1] && seq[1] > seq[2] && seq[2] > seq[3]) {
-        out.push({ score: 42, kind: "down", tag: "석 달", html: "<b>" + esc(b.key) + "</b>가 석 달 내리 줄고 있습니다." });
+        out.push({ score: 42, kind: "down", tag: "석 달", html: "<b>" + esc(b.key) + "</b>" + jp(b.key, "이/가") + " 석 달 내리 줄고 있습니다." });
         break;
       }
     }
@@ -423,22 +447,6 @@ const INSIGHT = (() => {
         score: 48, kind: "up", tag: "평가손",
         html: "모은 돈은 <b>" + wonS(assetTotal()) + "</b>인데 지금 값은 <b>" + wonS(assetValued()) +
           "</b>입니다. 투자에서 <b>" + wonS(Math.abs(assetGap())) + "</b>이 빠져 있습니다. (" + esc(assetAsOf()) + " 기준)",
-      });
-    }
-
-    /* 7. 예적금 만기. 가장 가까운 한 건만. 같은 날 여러 건이면 묶어서 한 줄로 */
-    const near = maturities().filter(m => m.days != null && m.days <= 45 && m.days >= -120);
-    if (near.length) {
-      const due = near[0].due;
-      const same = near.filter(m => m.due === due);
-      const amt = same.reduce((a, m) => a + (m.amt || 0), 0);
-      const nm = same.length > 1 ? same[0].name + " 외 " + (same.length - 1) + "건" : same[0].name;
-      const d = same[0].days;
-      out.push({
-        score: 60, kind: "gold", tag: "만기",
-        html: "<b>" + esc(nm) + " " + wonS(amt) + "</b>이 " + esc(due) +
-          (d >= 0 ? " 만기입니다. " + d + "일 남았습니다." : " 만기였습니다. " + (-d) + "일 지났습니다.") +
-          " 자산 탭에서 금리와 함께 봅니다.",
       });
     }
 

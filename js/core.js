@@ -7,6 +7,10 @@ FILEV.core = CONFIG.APP_VERSION;
 const S = {
   future: [],
   people: { intro: [], love: [] },
+  events: [],        // [건 목록] 탭. 여행 한 번, 행사 하나
+  persons: [],       // [사람] 탭. 이름과 관계
+  rules: [],         // [입력 규칙] 탭. 소분류마다 무엇을 물을지
+  readLock: null,    // 읽기 잠금. null 은 서버가 아직 모른다는 뜻
   mailPresets: [],
   rows: [],          // 정규화된 기록
   meta: null,        // 분류표
@@ -65,6 +69,9 @@ const ymOf = iso => (iso || "").slice(0, 7);
 const yOf = iso => (iso || "").slice(0, 4);
 const shiftYM = (ym, k) => { let y = +ym.slice(0, 4), m = +ym.slice(5, 7) + k; y += Math.floor((m - 1) / 12); m = ((m - 1) % 12 + 12) % 12 + 1; return y + "-" + pad2(m); };
 const ymLabel = ym => ym.slice(2, 4) + "-" + ym.slice(5, 7);
+const daysIn = ym => new Date(+ym.slice(0, 4), +ym.slice(5, 7), 0).getDate();
+const addDays = (iso, k) => { const d = new Date(iso + "T00:00:00"); d.setDate(d.getDate() + k); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); };
+const median = a => { const b = a.slice().sort((x, y) => x - y), n = b.length; return n ? (n % 2 ? b[(n - 1) / 2] : (b[n / 2 - 1] + b[n / 2]) / 2) : 0; };
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
 const wdOf = iso => { const d = new Date(iso + "T00:00:00"); return isNaN(d) ? "" : WD[d.getDay()]; };
 
@@ -141,9 +148,8 @@ function rowsFromTable(head, body) {
       situ: g(r, "상황"), once: g(r, "일시성"), treat: g(r, "대접"), theme: g(r, "테마"),
       with: g(r, "동행"), pay: g(r, "결제수단"), memo: g(r, "메모"),
       time: hhmm(g(r, "시각")), disc, discBy: g(r, "할인수단"), real,
-      event: g(r, "건"),
-      /* 나눈 축. [누구 몫] 하나가 구성과 인원 두 질문을 담고 있던 것을 푼 것이다.
-         옛 줄은 이 칸이 비어 있으므로 분류표 사전에서 되짚는다 */
+      event: g(r, "건"), eventId: g(r, "건ID"),
+      use: normDate(g(r, "이용일")),            /* 실제로 쓰는 날. 영화표는 본 날, 기차표는 타는 날 */
       group: g(r, "구성"), people: numOf(g(r, "인원")),
       ym: ymOf(date), y: yOf(date),
     });
@@ -152,11 +158,15 @@ function rowsFromTable(head, body) {
      그래야 [원장]에서 위아래로 옮겨도 no 를 건드리지 않고 순서가 바뀐다 */
   out.forEach((r, i) => { if (r.seq === undefined) r.seq = i; });
   out.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq);
-  /* 아직 오지 않은 달은 화면에 내지 않는다. 지우지는 않고 따로 담아 둔다.
-     11월 기록을 8월에 미리 적어 두어도 8월 화면이 흔들리지 않게 하려는 것이다. */
+  return out;
+}
+/** 아직 오지 않은 달은 S.future 에 따로 담는다. 11월 기록을 8월에 미리 적어 두어도 8월 화면이 흔들리지 않는다.
+    예전에는 rowsFromTable 이 이 일까지 했다. 한 줄을 고칠 때도 그 함수를 부르므로 고칠 때마다 미리 적어 둔 줄들이 화면에서 사라졌다 */
+const byDateSeq = (a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq;
+function splitFuture(list) {
   const cur = ymOf(todayISO());
-  S.future = out.filter(r => r.ym > cur);
-  return out.filter(r => r.ym <= cur);
+  S.future = list.filter(r => r.ym > cur);
+  S.rows = list.filter(r => r.ym <= cur);
 }
 
 /* ---------- 서버에 묻기 ----------
@@ -170,6 +180,18 @@ function rowsFromTable(head, body) {
 const NET = { inflight: new Map(), lastErr: "" };
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- 이 기기의 표 ----------
+   장부를 잠가 두면 서버는 비밀번호를 한 번 넣은 기기에만 자료를 보낸다.
+   표는 서버가 만들어 주고 여기에 담아 둔다. 비밀번호 자체는 어디에도 담지 않는다 */
+const DEV = { key: "" };
+try { DEV.key = localStorage.getItem("jh_key") || ""; } catch (e) { }
+function devSave(k) { if (!k) return; DEV.key = k; try { localStorage.setItem("jh_key", k); } catch (e) { } }
+const NEEDKEY = { rows: 1, calendar: 1, parse: 1, login: 1 };
+
+/* 서버가 새 판인가. 건 목록, 사람, 이용일, 한꺼번에 고치기, 읽기 잠금은 9 부터 있다.
+   앱과 서버는 따로 올라가므로 앱만 새것일 때가 생긴다. 그동안에도 보고 적는 일은 막히지 않아야 한다 */
+const srvNew = () => parseInt(S.server, 10) >= 9;
 
 function netError(msg, retryable, kind) {
   const e = new Error(msg);
@@ -198,7 +220,7 @@ async function postOnce(action, payload, ms) {
     res = await fetch(url, {
       method: "POST", redirect: "follow",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(Object.assign({ action }, payload || {})),
+      body: JSON.stringify(Object.assign({ action }, DEV.key && NEEDKEY[action] ? { key: DEV.key } : {}, payload || {})),
       signal: ctl ? ctl.signal : undefined,
     });
   } catch (e) {
@@ -234,12 +256,21 @@ async function postOnce(action, payload, ms) {
   try { j = JSON.parse(text); }
   catch (e) { throw netError("서버 대답을 읽지 못했습니다", true, "parse"); }
 
-  if (!j || !j.ok) throw netError(String((j && j.error) || "서버가 거절했습니다"), false, "deny");
+  if (!j || !j.ok) throw netError(String((j && j.error) || "서버가 거절했습니다"), false, j && j.locked ? "locked" : "deny");
   return j;
 }
 
 /** 스쳐 가는 실패는 조용히 다시 묻는다. 읽기만 다시 묻고 쓰기는 한 번만 보낸다 */
-const WRITE = { add: 1, update: 1, del: 1, move: 1, reorder: 1, person: 1, tagEvent: 1, mailDone: 1, histSync: 1 };
+const WRITE = { add: 1, update: 1, del: 1, move: 1, reorder: 1, person: 1, tagEvent: 1, mailDone: 1, histSync: 1,
+  event: 1, bulk: 1, who: 1, lock: 1 };
+
+/** 서버 8 은 적은 줄을 돌려줄 때 시각을 빈칸으로 보낸다. 시트에는 들어갔는데 앱은 모르는 채라,
+    그 줄을 이어서 고치면 시트의 시각까지 지워졌다. 보낸 시각을 되살려 둔다 */
+function echoTime(j, payload) {
+  const t = payload && payload.row && payload.row.time, i = t && j.head && j.values ? j.head.indexOf("시각") : -1;
+  if (i >= 0 && !j.values[i]) j.values[i] = t;
+  return j;
+}
 
 async function post(action, payload, opt) {
   const o = opt || {};
@@ -257,7 +288,7 @@ async function post(action, payload, opt) {
       try {
         const j = await postOnce(action, payload, ms);
         NET.lastErr = "";
-        return j;
+        return echoTime(j, payload);
       } catch (e) {
         last = e;
         if (!e.retryable || i === tries - 1) break;
@@ -277,21 +308,25 @@ async function post(action, payload, opt) {
 
 /** 서버가 돌려준 한 줄을 앱이 쓰는 모양으로 바꾼다. 통째로 다시 읽지 않기 위해서다. */
 function rowFromValues(head, arr) {
-  const list = rowsFromTable(head, [arr]);
-  return list.length ? list[0] : null;
+  const r = rowsFromTable(head, [arr])[0];
+  if (r) r.seq = undefined;
+  return r || null;
 }
 
 /* ---------- 저장한 것을 그 자리에서 반영 ----------
    9천 줄을 다시 받아 오면 몇 초가 걸린다. 방금 쓴 줄만 갈아 끼우고
    시트와의 어긋남은 다음에 켤 때 저절로 맞춰진다. */
+function seatRow(r) {
+  [S.rows, S.future].forEach(l => { const i = l.findIndex(x => x.no === r.no); if (i >= 0) { if (l[i].date === r.date) r.seq = l[i].seq; l.splice(i, 1); } });
+  const list = r.ym > ymOf(todayISO()) ? S.future : S.rows;
+  if (r.seq === undefined) { const same = list.filter(x => x.date === r.date); r.seq = same.length ? Math.max.apply(null, same.map(x => x.seq)) + 0.5 : list.length ? list[list.length - 1].seq + 0.5 : 0; }
+  list.push(r); list.sort(byDateSeq);
+  return r;
+}
 function patchAdd(head, values) {
   const r = rowFromValues(head, values);
   if (!r) return null;
-  const same = S.rows.filter(x => x.date === r.date);
-  r.seq = same.length ? Math.max.apply(null, same.map(x => x.seq)) + 0.5 : (S.rows.length ? S.rows[S.rows.length - 1].seq + 0.5 : 0);
-  if (r.ym > ymOf(todayISO())) { S.future.push(r); return r; }
-  S.rows.push(r);
-  S.rows.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq);
+  seatRow(r);
   /* 서버가 시트 맨 아래에 붙였으니 담아 둔 원본에도 맨 아래에 붙인다 */
   if (S.raw && S.raw.head) S.raw.body.push(values);
   cacheSave();
@@ -300,19 +335,14 @@ function patchAdd(head, values) {
 function patchUpdate(head, values, no) {
   const r = rowFromValues(head, values);
   if (!r) return null;
-  const i = S.rows.findIndex(x => x.no === +no);
-  if (i < 0) return null;
-  r.seq = S.rows[i].seq;
-  S.rows[i] = r;
-  S.rows.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq);
+  seatRow(r);
   const k = rawIndexOf(no);
   if (k >= 0) S.raw.body[k] = values;
   cacheSave();
   return r;
 }
 function patchDel(no) {
-  const i = S.rows.findIndex(x => x.no === +no);
-  if (i >= 0) S.rows.splice(i, 1);
+  [S.rows, S.future].forEach(l => { const i = l.findIndex(x => x.no === +no); if (i >= 0) l.splice(i, 1); });
   const k = rawIndexOf(no);
   if (k >= 0) S.raw.body.splice(k, 1);
   cacheSave();
@@ -346,6 +376,18 @@ function patchRawOrder(nos) {
   const taken = idx.map(i => S.raw.body[i]);
   spots.forEach((p, k) => { S.raw.body[p] = taken[k]; });
 }
+/** 서버가 고쳐서 돌려준 여러 줄을 한꺼번에 갈아 끼운다. [장부 점검] 이 쓴다 */
+function patchMany(head, list) {
+  const at = new Map(), rawAt = new Map(), ni = S.raw && S.raw.head ? S.raw.head.indexOf("no") : -1;
+  [S.rows, S.future].forEach(l => l.forEach((r, i) => at.set(r.no, [l, i])));
+  if (ni >= 0) S.raw.body.forEach((b, i) => rawAt.set(numOf(b[ni]), i));
+  list.forEach(x => {
+    const r = rowFromValues(head, x.values), w = at.get(+x.no), k = rawAt.get(+x.no);
+    if (r && w) { r.seq = w[0][w[1]].seq; w[0][w[1]] = r; }
+    if (k !== undefined) S.raw.body[k] = x.values;
+  });
+  cacheSave();
+}
 /** 여러 줄의 한 칸만 고친다. 건 이름 붙이기가 쓴다 */
 function patchRawField(nos, col, val) {
   if (!S.raw || !S.raw.head) return;
@@ -376,6 +418,7 @@ function keepBody(head, body) {
 }
 
 function cacheSave() {
+  S.rev = (S.rev || 0) + 1;
   if (!S.raw || !S.raw.head) return;
   clearTimeout(CACHE_T);
   /* 담는 일로 첫 그림을 막지 않는다. 9천 줄을 글로 바꾸는 데 시간이 걸린다 */
@@ -384,6 +427,7 @@ function cacheSave() {
       const s = JSON.stringify({
         at: S.raw.at || Date.now(), head: S.raw.head, body: S.raw.body,
         meta: S.meta, people: S.people, mailPresets: S.mailPresets, version: S.server,
+        events: S.events, persons: S.persons, rules: S.rules, readLock: S.readLock,
       });
       if (s.length > 4200000) return;          /* 너무 크면 담지 않는다 */
       localStorage.setItem(CACHE_KEY, s);
@@ -414,9 +458,14 @@ function seatData(j) {
   const head = j.head || [];
   const body = keepBody(head, j.body || []);
   S.raw = { head, body, at: j.at || Date.now() };
-  S.rows = rowsFromTable(head, body);
+  splitFuture(rowsFromTable(head, body));
   S.meta = j.meta || null;
   S.people = j.people || { intro: [], love: [] };
+  S.events = j.events || [];
+  S.persons = j.persons || [];
+  S.rules = j.rules || [];
+  S.readLock = typeof j.readLock === "boolean" ? j.readLock : null;
+  S.rev = (S.rev || 0) + 1;                    /* 자료가 바뀔 때마다 오른다. 세어 둔 것을 다시 셀지 가린다 */
   S.mailPresets = j.mailPresets || [];
   S.server = j.version || "";
   S.ready = true;
@@ -505,10 +554,11 @@ function pct(now, before) {
   return (now - before) / before;
 }
 
-/* ---------- 고정 지출 감지 (메인탭 알림) ----------
+/* ---------- 고정 지출 감지 ----------
    최근 3개 달에서 같은 소분류+장소가 매달 나왔으면 정기 항목으로 본다.
-   이번 달에 아직 안 보이고, 늘 나오던 날 + 유예일이 지났으면 알린다. */
-function recurring(ym, graceDays) {
+   이번 달에 아직 안 보이고, 늘 나오던 날 + 유예일이 지났으면 알린다.
+   all 이 참이면 아직 때가 안 된 것까지 다 준다([다가오는 것] 이 쓴다) */
+function recurring(ym, graceDays, all) {
   const grace = graceDays == null ? 3 : graceDays;
   const prev = [shiftYM(ym, -1), shiftYM(ym, -2), shiftYM(ym, -3)];
   const seen = new Map();
@@ -541,69 +591,106 @@ function recurring(ym, graceDays) {
     const due = ym + "-" + pad2(Math.min(28, day));
     const dl = new Date(due + "T00:00:00"); dl.setDate(dl.getDate() + grace);
     const dueGrace = dl.getFullYear() + "-" + pad2(dl.getMonth() + 1) + "-" + pad2(dl.getDate());
-    if (today < dueGrace) continue;             // 아직 기다려 볼 때
+    if (today < dueGrace && !all) continue;     // 아직 기다려 볼 때
     const avg = Math.round(o.amts.reduce((a, b) => a + b, 0) / o.amts.length);
-    out.push({ sub: o.sub, place: o.place, day, due, avg, sample: o.last });
+    out.push({ sub: o.sub, place: o.place, day, due, avg, sample: o.last, late: today >= dueGrace });
   }
   return out.sort((a, b) => b.avg - a.avg);
 }
 
 /* ---------- 건 ----------
-   테마는 어떤 종류의 일이냐(여행), 건은 그중 어느 일이냐(통영 3박4일)에 답한다.
-   두 축이 따로 있으므로 한 줄이 테마 데이트이면서 건 강릉 2박3일 일 수 있다.
-   연인과 간 여행은 연애 집계와 여행 집계 양쪽에 동시에 잡힌다. */
-function eventRows(name) { return S.rows.filter(r => (r.event || "").trim() === name); }
-
-/** 지금까지 쓴 건 이름들. 최근 것이 앞에 온다 */
-function eventNames() {
-  const m = new Map();
-  for (const r of S.rows) {
-    const k = (r.event || "").trim();
-    if (!k) continue;
-    const o = m.get(k) || { name: k, last: r.date };
-    if (r.date > o.last) o.last = r.date;
-    m.set(k, o);
+   여행 한 번, 행사 하나를 건ID 로 가린다. 이름이 같아도 번호가 다르면 다른 일이다.
+   같은 해에 같은 곳을 세 번 다녀오기도 한다. 이름으로 묶으면 셋이 한 덩어리가 된다.
+   원장은 [건 목록] 탭이다. 기간과 지역과 누구와 갔는지는 거기에 있고, 줄에는 번호만 붙는다.
+   번호 없이 이름만 적힌 옛 줄은 이름을 번호처럼 쓴다(n: 으로 시작) */
+const EVN = { rev: -1, m: null };
+/** 이름만 적힌 줄의 번호를 찾는다. 시트에 손으로 이름만 적어도 그 여행으로 잡힌다.
+    같은 이름이 여럿이면 날짜가 기간에 드는 것 하나일 때만 고른다. 아니면 섞지 않고 따로 둔다 */
+function eventIdOf(name, date) {
+  if (EVN.rev !== S.rev || !EVN.m) {
+    EVN.m = new Map(); EVN.rev = S.rev;
+    /* 옛 서버는 [건 목록] 을 보내지 않는다. 그때는 번호가 붙은 줄에서 이름과 번호의 짝을 얻는다 */
+    const seen = new Set(), put = e => { if (!seen.has(e.id)) { seen.add(e.id); EVN.m.set(e.name, (EVN.m.get(e.name) || []).concat(e)); } };
+    if (S.events.length) S.events.forEach(put); else S.rows.forEach(r => { if (r.eventId && r.event) put({ id: r.eventId, name: r.event }); });
   }
-  return Array.from(m.values()).sort((a, b) => a.last < b.last ? 1 : -1).map(x => x.name);
+  const a = EVN.m.get(name);
+  if (!a) return "";
+  if (a.length === 1) return a[0].id;
+  const hit = a.filter(e => e.from && date >= e.from && date <= (e.to || e.from));
+  return hit.length === 1 ? hit[0].id : "";
 }
-
-/** 건 하나의 됨됨이. 기간과 박수는 적어 둔 줄에서 저절로 나온다 */
-function eventStat(name) {
-  const rs = eventRows(name);
-  if (!rs.length) return null;
-  const ds = rs.map(r => r.date).sort();
-  /* 예약은 여행보다 몇 달 앞선다. 현지에서 쓴 날만으로 기간을 잡아야 박수가 맞는다 */
-  const onSite = rs.filter(r => r.sub !== "여행예약" && r.sub !== "항공" && r.sub !== "계좌이체");
-  const od = (onSite.length ? onSite : rs).map(r => r.date).sort();
-  const nights = Math.max(0, Math.round((new Date(od[od.length-1]) - new Date(od[0])) / 86400000));
-  const who = Array.from(new Set(rs.map(r => (r.with || "").trim()).filter(Boolean)));
-  const share = Array.from(new Set(rs.map(r => r.share).filter(s => s && s !== "내 몫 전부")));
-  const kind = who.includes("가족") || share.some(s => /^가족/.test(s)) ? "가족"
-    : share.some(s => /^연인/.test(s)) || rs.some(r => r.theme === "데이트" || r.treat === "연인") ? "연인"
-      : who.includes("동생") || share.some(s => /^동생/.test(s)) ? "동생"
-        : who.length ? "지인" : "혼자";
+const evKey = r => { if (r.eventId) return r.eventId; const n = (r.event || "").trim(); return n ? eventIdOf(n, r.use || r.date) || "n:" + n : ""; };
+const EVC = { rev: -1, map: null, list: null };
+function eventIndex() {
+  if (EVC.rev === S.rev && EVC.map) return EVC.map;
+  const m = new Map();
+  S.events.forEach(e => m.set(e.id, { id: e.id, def: e, rows: [] }));
+  for (const r of S.rows.concat(S.future)) {
+    const k = evKey(r);
+    if (!k) continue;
+    if (!m.has(k)) m.set(k, { id: k, def: { id: k, kind: "여행", name: r.event, from: "", to: "", area: "", who: "", memo: "", why: "" }, loose: true, rows: [] });
+    m.get(k).rows.push(r);
+  }
+  EVC.rev = S.rev; EVC.map = m; EVC.list = null;
+  return m;
+}
+const dayDiff = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
+const nightsLabel = n => n > 0 ? n + "박 " + (n + 1) + "일" : "당일";
+/** 건 하나의 됨됨이. 기간은 목록에 적힌 것이 먼저고, 없으면 적힌 줄에서 짚는다 */
+function eventStat(id) {
+  const x = eventIndex().get(id);
+  if (!x) return null;
+  const d = x.def, outs = x.rows.filter(isOut);
+  const ds = x.rows.map(r => r.use || r.date).sort();
+  /* 예약은 여행보다 몇 달 앞선다. 기간을 모르면 현지에서 쓴 날만으로 잡는다 */
+  const on = x.rows.filter(r => !/^(여행예약|항공|숙박|계좌이체)$/.test(r.sub)).map(r => r.use || r.date).sort();
+  const base = on.length ? on : ds;
+  const known = !!d.from;
+  const from = d.from || base[0] || "", to = d.to || d.from || base[base.length - 1] || "";
+  const nights = from && to ? Math.max(0, dayDiff(from, to)) : 0;
+  const mine = outs.reduce((a, r) => a + r.mine, 0), amt = outs.reduce((a, r) => a + r.amt, 0);
+  const names = d.who ? splitNames(d.who) : Array.from(new Set([].concat.apply([], x.rows.map(r => splitNames(r.with)))));
   return {
-    name, n: rs.length, rows: rs,
-    mine: rs.reduce((a, r) => a + r.mine, 0), amt: rs.reduce((a, r) => a + r.amt, 0),
-    from: od[0], to: od[od.length - 1], first: ds[0], nights, kind, who,
-    perDay: Math.round(rs.reduce((a, r) => a + r.mine, 0) / Math.max(1, nights + 1)),
+    id, name: d.name, kind: d.kind || "여행", area: d.area, memo: d.memo, why: d.why, loose: !!x.loose, known,
+    n: outs.length, rows: x.rows, mine, amt, from, to, nights, who: names,
+    rel: eventRel(names, x.rows, from), perDay: Math.round(mine / Math.max(1, nights + 1)),
   };
 }
-function allEvents() { return eventNames().map(eventStat).filter(Boolean); }
-
-/** 이 날짜를 품는 건이 이미 있나. 입력할 때 저절로 채워 주려는 것 */
-function eventForDate(date) {
-  if (!date) return "";
-  for (const e of allEvents()) {
-    if (date >= e.from && date <= e.to) return e.name;
-  }
-  return "";
+/** 누구와 간 여행인가. 견줄 때 갈래로 쓴다 */
+function eventRel(names, rows, date) {
+  const rels = names.map(n => relOf(n, date)).filter(Boolean);
+  const pick = ["연인", "가족", "부모님", "동생", "동료", "지인", "소개팅"].find(k => rels.includes(k));
+  if (pick) return pick === "부모님" ? "가족" : pick;
+  if (names.includes("혼자")) return "혼자";
+  if (rows.some(r => /^가족/.test(r.share))) return "가족";
+  if (rows.some(r => /^연인/.test(r.share) || r.treat === "연인")) return "연인";
+  return names.length ? "지인" : "모름";
+}
+/** 모든 건. 최근 것이 앞에 온다. 줄이 하나도 없는 건도 목록에 있으면 나온다 */
+function allEvents() {
+  eventIndex();
+  if (!EVC.list) EVC.list = Array.from(EVC.map.keys()).map(eventStat).filter(Boolean)
+    .sort((a, b) => (b.from || "0") < (a.from || "0") ? -1 : (b.from || "0") > (a.from || "0") ? 1 : 0);
+  return EVC.list;
+}
+function eventName(r) { const x = evKey(r) && eventIndex().get(evKey(r)); return x ? x.def.name : (r.event || ""); }
+function eventKind(r) { const x = evKey(r) && eventIndex().get(evKey(r)); return x ? x.def.kind || "여행" : ""; }
+/** 이 날짜를 품는 건들. 둘이 겹칠 수도 있으므로 하나만 돌려주지 않는다 */
+function eventsOn(date) {
+  return date ? allEvents().filter(e => e.known && date >= e.from && date <= e.to) : [];
+}
+/** 기간을 짧게. 26.11.28 ~ 11.30 */
+function spanLabel(a, b) {
+  if (!a) return "기간 모름";
+  const f = d => d.slice(2).replace(/-/g, ".");
+  if (!b || a === b) return f(a);
+  return f(a) + " ~ " + (a.slice(0, 4) === b.slice(0, 4) ? f(b).slice(3) : f(b));
 }
 
 /* ---------- 테마 ----------
    업종 칸을 건드리지 않고, 이미 적어 둔 축들을 엮어서 본다. */
 const THEMES = [
-  { id: "여행", name: "여행", desc: "여행 대분류와 테마가 여행인 기록", f: r => r.big === "여행" || r.theme === "여행" },
+  { id: "여행", name: "여행", desc: "여행 대분류, 테마가 여행인 기록, 여행 건에 묶인 기록", f: r => r.big === "여행" || r.theme === "여행" || eventKind(r) === "여행" },
   { id: "부모님", name: "부모님", desc: "대접이 부모님인 기록. 용돈과 물건 선물이 함께 잡힙니다", f: r => r.treat === "부모님" },
   { id: "용돈", name: "용돈", desc: "소분류가 용돈인 기록", f: r => r.sub === "용돈" },
   { id: "연인", name: "연인", desc: "테마가 데이트이거나 대접이 연인, 또는 둘이 반씩 나눈 기록", f: r => r.theme === "데이트" || r.treat === "연인" || /^연인/.test(r.share) },
@@ -614,14 +701,32 @@ const THEMES = [
 ];
 function themeRows(id) { const t = THEMES.find(x => x.id === id); return t ? S.rows.filter(r => isOut(r) && t.f(r)) : []; }
 
-/* ---------- 색 ---------- */
-const BIGCOLOR = {
-  "식비": "#F2A65A", "카페/간식": "#F6C177", "배달": "#E8833A", "술/유흥": "#D9744F",
-  "교통": "#7FB4F2", "여행": "#A78BFA", "공과금": "#94A3B8", "통신": "#6FA8EA", "주거": "#8492AD",
-  "의료/건강": "#57D6A9", "뷰티/미용": "#7FD6C0", "운동": "#3FBF97",
-  "편의점/마트": "#E6C97F", "온라인쇼핑": "#D8B45E", "패션/잡화": "#F27BA0",
-  "문화/여가": "#8F7AE8", "교육": "#9B8BF0", "경조/선물": "#E48BC0",
-  "금융/세금": "#8FD3E8", "이체/저축": "#7FB4F2", "생활서비스": "#9AA6BC", "반려동물": "#A3D977",
-  "수입": "#57D6A9", "기타": "#6B7280",
-};
-const colorOf = b => BIGCOLOR[b] || "#98A2B3";
+/* ---------- 색 ----------
+   대분류 22개에 색을 하나씩 주면 서로 구별되지 않는다. 여덟 묶음으로 묶어 묶음마다 한 색을 준다.
+   색은 순서가 아니라 묶음을 따라간다. 순위가 바뀌어도 먹는 것은 늘 같은 색이다.
+   여덟 색의 값은 style.css 에 있고 색약 시뮬레이션 검사를 통과한 것이다. 쌓는 차례도 검사한 차례다 */
+const BUNDLES = [
+  { id: "이동과 여행", c: 1, bigs: ["교통", "여행"] },
+  { id: "먹고 마시기", c: 2, bigs: ["식비", "카페/간식", "배달", "술/유흥", "편의점/마트"] },
+  { id: "몸과 건강", c: 3, bigs: ["의료/건강", "뷰티/미용"] },
+  { id: "쇼핑", c: 4, bigs: ["패션/잡화", "온라인쇼핑"] },
+  { id: "사람", c: 5, bigs: ["경조/선물"] },
+  { id: "집과 통신", c: 6, bigs: ["주거", "공과금", "통신", "생활서비스"] },
+  { id: "문화와 배움", c: 7, bigs: ["문화/여가", "교육"] },
+  { id: "금융과 기타", c: 0, bigs: ["금융/세금", "기타"] },
+];
+const BUNDLE_OF = {};
+BUNDLES.forEach(b => b.bigs.forEach(x => { BUNDLE_OF[x] = b; }));
+const bundleOf = big => (BUNDLE_OF[big] || BUNDLES[7]).id;
+const bundleColor = id => { const b = BUNDLES.find(x => x.id === id); return "var(--c" + (b ? b.c : 0) + ")"; };
+const colorOf = b => b === "수입" ? "var(--v-in)" : b === "이체/저축" ? "var(--v-mov)" : "var(--c" + (BUNDLE_OF[b] || BUNDLES[7]).c + ")";
+
+/* ---------- 조사 ----------
+   이름 뒤에 붙는 은/는, 이/가, 을/를, 과/와. 받침을 보고 고른다. 숫자와 로마자는 읽는 소리로 본다 */
+function josa(word, pair) {
+  const w = String(word || "").trim(), [a, b] = pair.split("/"), c = w.charCodeAt(w.length - 1);
+  if (c >= 0xAC00 && c <= 0xD7A3) return w + ((c - 0xAC00) % 28 ? a : b);
+  if (/[0-9]$/.test(w)) return w + (/[013678]$/.test(w) ? a : b);
+  if (/[a-z]$/i.test(w)) return w + (/[lmnr]$/i.test(w) ? a : b);
+  return w + b;
+}

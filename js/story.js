@@ -1,106 +1,59 @@
 /* ===== js/story.js ===== */
-/* story.js - 월말 결산 카드. 외부 라이브러리 없이 canvas 에 직접 그려 png 로 내려받는다. */
+/* story.js - 월말 결산 카드. canvas 에 직접 그려 png 로 내려받는다. 장부 한 장의 생김새 그대로다 */
 FILEV.story = CONFIG.APP_VERSION;
 
 function storyLines(ym) {
-  const st = monthStat(ym), prev = monthStat(shiftYM(ym, -1));
-  const rs = monthRows(ym), outs = rs.filter(isOut);
-  const bigs = byKey(outs, r => r.big || "기타");
-  const top = outs.slice().sort((a, b) => b.mine - a.mine)[0];
-  const d = prev.out ? (st.out - prev.out) / prev.out : null;
+  const st = monthStat(ym), prev = monthStat(shiftYM(ym, -1)), outs = monthRows(ym).filter(isOut), top = outs.slice().sort((a, b) => b.mine - a.mine)[0], d = prev.out ? (st.out - prev.out) / prev.out : null;
   return {
-    title: ym.slice(0, 4) + "년 " + (+ym.slice(5, 7)) + "월",
-    out: st.out, inc: st.inc, left: st.left,
-    rate: st.inc ? Math.round(st.left / st.inc * 100) : null,
-    n: rs.length,
-    delta: d == null ? "" : (d > 0 ? "지난달보다 " + Math.round(d * 100) + "% 더 썼습니다" : "지난달보다 " + Math.round(-d * 100) + "% 아꼈습니다"),
-    refund: st.refund > 0 ? "돌려받은 돈 " + won(st.refund) + "원이 이미 빠져 있습니다" : "",
-    bigs: bigs.slice(0, 4),
-    top: top ? (top.place || top.sub) + " " + won(top.mine) + "원" : "",
+    title: ym.slice(0, 4) + "년 " + (+ym.slice(5, 7)) + "월", out: st.out, inc: st.inc, left: st.left, rate: st.inc ? Math.round(st.left / st.inc * 100) : null, n: st.n, live: ym === ymOf(todayISO()),
+    delta: d == null ? "" : "지난달보다 " + Math.abs(Math.round(d * 100)) + "% " + (d > 0 ? "더 썼습니다" : "덜 썼습니다"),
+    refund: st.refund > 0 ? "돌려받은 돈 " + won(st.refund) + "원이 이미 빠져 있습니다" : "", bigs: byKey(outs, r => r.big || "기타").slice(0, 5), top: top ? (top.place || top.sub) + " " + won(top.mine) + "원" : "",
   };
 }
 
 function openStory(ym) {
   const s = storyLines(ym);
-  openModal(
-    '<h2 style="font-size:16px;margin-bottom:2px">' + esc(s.title) + " 결산 카드</h2>" +
-    '<p style="font-size:11.5px;color:var(--ink3);margin:0 0 14px">그림으로 내려받아 남겨 둘 수 있습니다.</p>' +
-    '<canvas id="stCv" width="540" height="960" style="width:100%;border-radius:12px;border:1px solid var(--line)"></canvas>' +
-    '<div style="display:flex;gap:8px;margin-top:14px">' +
-    '<button class="btn" id="stDl">그림으로 받기</button>' +
-    '<button class="btn ghost" id="stNo" style="max-width:96px">닫기</button></div>'
-  );
-  drawStory($("#stCv"), s);
+  openModal(sheetHead(esc(s.title) + " 결산 카드", "그림으로 받아 남겨 둘 수 있습니다." + (s.live ? " 아직 끝나지 않은 달입니다." : "")) + '<canvas id="stCv" width="1080" height="1920" style="width:100%;max-width:340px;display:block;margin:0 auto;border-radius:10px;border:1px solid var(--rule)"></canvas><div class="btnrow"><button class="btn" id="stDl">그림으로 받기</button><button class="btn ghost fit" id="stNo">닫기</button></div>');
+  const cv = $("#stCv"), go = () => drawStory(cv, s);
+  go(); if (document.fonts && document.fonts.load) Promise.all(['700 60px "Gowun Batang"', '700 60px "Pretendard Variable"'].map(f => document.fonts.load(f, "월원0"))).then(go, go);
   $("#stNo").onclick = () => closeModal(true);
-  $("#stDl").onclick = () => {
-    try {
-      const a = document.createElement("a");
-      a.download = "결산_" + ym + ".png";
-      a.href = $("#stCv").toDataURL("image/png");
-      a.click();
-    } catch (e) { toast("이 브라우저에서는 저장이 막혀 있습니다"); }
-  };
+  $("#stDl").onclick = () => { try { const a = document.createElement("a"); a.download = "결산_" + ym + ".png"; a.href = cv.toDataURL("image/png"); a.click(); } catch (e) { toast("이 브라우저에서는 저장이 막혀 있습니다"); } };
 }
 
 function drawStory(cv, s) {
-  const g = cv.getContext("2d");
+  const g = cv && cv.getContext("2d");
   if (!g) return;
-  const W = cv.width, H = cv.height;
-  const night = document.body.classList.contains("night");
-  const bg = night ? "#0E1219" : "#1F3864", ink = "#FFFFFF", mut = night ? "#8B94A3" : "#B9C6DE";
-  g.fillStyle = bg; g.fillRect(0, 0, W, H);
-  g.fillStyle = "rgba(255,255,255,.05)"; g.fillRect(0, 0, W, 300);
+  /* 화면과 같은 색을 쓴다. canvas 는 CSS 변수를 모르므로 지금 값을 읽어 온다 */
+  const cs = getComputedStyle(document.body), c = k => cs.getPropertyValue(k).trim() || "#888888", W = 1080, H = 1920, L = 88, R = W - 88, A = R - 330;
+  const pick = v => { const m = /var\((--[\w-]+)\)/.exec(v); return m ? c(m[1]) : v; };
+  const F = (px, w) => (w || 500) + " " + px + 'px "Pretendard Variable", Pretendard, sans-serif', T = px => "700 " + px + 'px "Gowun Batang", Batang, serif';
+  const t = (x, y, str, font, color, right) => { g.font = font; g.fillStyle = color; g.textAlign = right ? "right" : "left"; g.fillText(str, x, y); };
+  const line = (y, color, w) => { g.strokeStyle = color; g.lineWidth = w || 2; g.beginPath(); g.moveTo(L, y); g.lineTo(R, y); g.stroke(); };
+  g.fillStyle = c("--bg"); g.fillRect(0, 0, W, H);
+  t(L, 190, s.title, T(76), c("--ink")); t(L, 250, "주현 장부 결산", F(32), c("--ink3"));
+  t(L, 400, "쓴 돈", F(34, 600), c("--ink2")); t(L, 520, won(s.out), F(124, 700), c("--ink"));
+  g.font = F(124, 700); const bw = g.measureText(won(s.out)).width; t(L + bw + 16, 520, "원", F(46), c("--ink3"));
+  line(552, c("--rule2"), 3); line(561, c("--rule2"), 3);
+  t(L, 626, s.delta, F(34), c("--ink2")); if (s.refund) t(L, 672, s.refund, F(28), c("--ink3"));
 
-  const F = (sz, w) => (w || 400) + " " + sz + 'px Pretendard, "Apple SD Gothic Neo", sans-serif';
-  const M = (sz, w) => (w || 600) + " " + sz + 'px "IBM Plex Mono", monospace';
+  /* 장부의 괘선. 왼쪽이 이름, 붉은 두 줄 오른쪽이 금액 */
+  let y = 770; const top = y - 56;
+  line(top, c("--rule2"), 3);
+  const row = (k, v, color) => { t(L, y, k, F(36, 600), c("--ink2")); t(R, y, v, F(42, 700), color || c("--ink"), true); line(y + 28, c("--rule")); y += 84; };
+  row("들어온 돈", won(s.inc), c("--ok")); row("남은 돈", won(s.left), s.left < 0 ? c("--alert") : c("--ink"));
+  if (s.rate != null) row("저축률", s.rate + "%");
+  row("적은 줄", won(s.n));
+  g.strokeStyle = c("--rulered"); g.lineWidth = 2.5; [A, A + 8].forEach(x => { g.beginPath(); g.moveTo(x, top); g.lineTo(x, y - 56); g.stroke(); });
 
-  g.fillStyle = mut; g.font = F(20, 500); g.fillText("주현 장부", 44, 80);
-  g.fillStyle = ink; g.font = F(46, 700); g.fillText(s.title, 44, 140);
-  g.fillStyle = mut; g.font = F(19, 400); g.fillText("한 달 결산", 44, 176);
-
-  g.fillStyle = mut; g.font = F(18, 500); g.fillText("쓴 돈", 44, 250);
-  g.fillStyle = ink; g.font = M(62, 700); g.fillText(won(s.out), 44, 316);
-  g.font = F(20, 400); g.fillStyle = mut; g.fillText("원", 46 + g.measureText("").width + 0, 316);
-
-  g.fillStyle = mut; g.font = F(18, 400);
-  g.fillText(s.delta || "", 44, 360);
-  if (s.refund) { g.font = F(16, 400); g.fillText(s.refund, 44, 388); }
-
-  let y = 430;
-  const line = (k, v) => {
-    g.fillStyle = mut; g.font = F(19, 400); g.fillText(k, 44, y);
-    g.fillStyle = ink; g.font = M(24, 600);
-    const t = v; g.fillText(t, W - 44 - g.measureText(t).width, y);
-    g.strokeStyle = "rgba(255,255,255,.12)"; g.beginPath(); g.moveTo(44, y + 16); g.lineTo(W - 44, y + 16); g.stroke();
-    y += 56;
-  };
-  line("번 돈", won(s.inc));
-  line("남은 돈", won(s.left));
-  if (s.rate != null) line("저축률", s.rate + "%");
-  line("기록", s.n + "건");
-
-  y += 24;
-  g.fillStyle = mut; g.font = F(18, 500); g.fillText("어디에 썼나", 44, y); y += 34;
-  /* 음수 폭을 그대로 fillRect 에 주면 막대가 왼쪽으로 뒤집혀 그려진다. 절댓값에 색만 갈라 준다 */
+  y += 46; t(L, y, "어디에 썼나", T(44), c("--ink")); y += 66;
+  /* 음수 폭을 그대로 주면 막대가 뒤집힌다. 절댓값으로 그리고 색만 갈라 준다 */
   const mx = Math.max(1, ...s.bigs.map(b => Math.abs(b.mine)));
-  for (const b of s.bigs) {
+  s.bigs.forEach(b => {
     const neg = b.mine < 0;
-    g.fillStyle = ink; g.font = F(20, 600); g.fillText(b.key + (neg ? " (환불)" : ""), 44, y);
-    g.font = M(19, 500); const t = won(b.mine);
-    g.fillText(t, W - 44 - g.measureText(t).width, y);
-    y += 14;
-    g.fillStyle = "rgba(255,255,255,.14)"; g.fillRect(44, y, W - 88, 8);
-    g.fillStyle = neg ? "#57D6A9" : "#E4788C";
-    g.fillRect(44, y, (W - 88) * (Math.abs(b.mine) / mx), 8);
-    y += 40;
-  }
-
-  if (s.top) {
-    y += 12;
-    g.fillStyle = mut; g.font = F(18, 500); g.fillText("가장 큰 한 건", 44, y); y += 34;
-    g.fillStyle = ink; g.font = F(23, 600); g.fillText(s.top, 44, y);
-  }
-
-  g.fillStyle = mut; g.font = F(15, 400);
-  g.fillText("금액은 모두 내 몫 기준입니다", 44, H - 52);
+    t(L, y, b.key + (neg ? " (환불)" : ""), F(36, 600), c("--ink")); t(R, y, won(b.mine), F(36, 700), c("--ink"), true);
+    g.fillStyle = c("--rule"); g.fillRect(L, y + 22, R - L, 12); g.fillStyle = neg ? c("--ok") : pick(colorOf(b.key)); g.fillRect(L, y + 22, (R - L) * Math.abs(b.mine) / mx, 12);
+    y += 100;
+  });
+  if (s.top) { y += 20; t(L, y, "가장 큰 한 건", F(32), c("--ink3")); y += 52; let str = s.top; g.font = F(40, 700); while (g.measureText(str).width > R - L && str.length > 8) str = str.slice(0, -2); t(L, y, str, F(40, 700), c("--ink")); }
+  t(L, H - 88, "금액은 모두 내 몫 기준" + (s.live ? ", " + todayISO().slice(2).replace(/-/g, ".") + "까지" : ""), F(28), c("--ink3"));
 }

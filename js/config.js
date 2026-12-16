@@ -12,12 +12,12 @@ const CONFIG = {
   APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbyqKheI47Vahw_8P_4j6IKi223UhCASM1LKtsprKacJ9JLg2uD7k0EW_H1OMw-pTO8dSg/exec",
 
   // 화면 파일 버전. Code.gs 를 고칠 때만 SERVER_EXPECTED 를 올립니다
-  APP_VERSION: "v2.11.0",
-  SERVER_EXPECTED: "8",
+  APP_VERSION: "v3.0.0",
+  SERVER_EXPECTED: "9",
 
   OWNER: "주현",
 
-  // 자산 탭은 비밀번호를 넣어야 열립니다. false 로 두면 조회도 잠깁니다
+  // 자산 탭은 비밀번호를 넣어야 열립니다
   ASSET_NEEDS_AUTH: true,
 
   // 카드 캐시백은 별도 앱이 정본입니다. 자산 탭에서 링크로만 잇습니다
