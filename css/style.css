@@ -57,8 +57,10 @@ p{margin:0}
 ::selection{background:var(--penwash)}
 .pos{color:var(--ok)!important} .neg{color:var(--alert)!important}
 
-/* ---------- 금액 가리기 ---------- */
-body.hush .big,body.hush .amt,body.hush .money,body.hush .num:not(.keep),body.hush .tbl td.n,body.hush .cal .v,body.hush .dsum,body.hush .fsum b,
+/* ---------- 금액 가리기 ----------
+   금액만 놓이는 자리는 여기서 가린다. 글 속에 섞인 금액은 settings.js 의 hushText 가 .hv 로 감싼다.
+   괘선을 가진 칸(.led .a)은 칸이 아니라 속의 글자를 가린다. 칸째 흐리면 붉은 두 줄까지 뭉개진다 */
+body.hush .big,body.hush .amt,body.hush .money,body.hush .num:not(.keep),body.hush .tbl td.n,body.hush .cal .v,body.hush .lrow .a b,body.hush .lrow .a small,body.hush .fsum b,
 body.hush .atree .aa,body.hush .atree .as,body.hush #p-asset .row .meta,body.hush .trio b,body.hush .kpi .v,body.hush .kpi .s,
 body.hush .tm .tl em,body.hush .dvg .v,body.hush .chg,body.hush #viztip,body.hush .mp em,body.hush .hv{filter:blur(8px);user-select:none}
 

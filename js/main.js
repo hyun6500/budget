@@ -163,7 +163,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) pain
 
 /* 어느 화면이 그래프를 새로 끼워 넣든 여기서 그린다. 화면마다 부르지 않아도 된다 */
 let vmT = 0;
-new MutationObserver(() => { if (!vmT) vmT = requestAnimationFrame(() => { vmT = 0; vizMount(document); fitTreemaps(document); }); }).observe(document.body, { childList: true, subtree: true });
+new MutationObserver(() => { if (!vmT) vmT = requestAnimationFrame(() => { vmT = 0; vizMount(document); fitTreemaps(document); hushText(document.body); }); }).observe(document.body, { childList: true, subtree: true });
 
 try { if (localStorage.getItem("jh_day") === "1") setDay(true); if (localStorage.getItem("jh_hush") === "1") setHush(true); } catch (e) { }
 holLoad(); paintLock(); boot();

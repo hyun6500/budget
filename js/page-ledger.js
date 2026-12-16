@@ -99,11 +99,11 @@ function renderLedger() {
     const date = ym + "-" + pad2(d), wd = new Date(date + "T00:00:00").getDay(), list = byDay.get(d) || [], hol = holidayOf(date);
     if (!list.length && (LG.hideEmpty || date > today)) continue;
     const t = dayOut(d), cls = ((hol || wd === 0) ? " sun" : wd === 6 ? " sat" : "") + (date === today ? " today" : "");
-    body += '<button type="button" class="lday' + cls + (list.length ? "" : " none") + '" data-add="' + date + '" aria-label="' + (+ym.slice(5, 7)) + "월 " + d + '일에 적기"><span class="w">' + d + "일 " + WD[wd] + (hol ? "<small>" + esc(hol) + "</small>" : "") + '</span><span class="a dsum">' + (t ? won(t) : "") + "</span></button>" + list.map(r => ledRow(r)).join("");
+    body += '<button type="button" class="lday' + cls + (list.length ? "" : " none") + '" data-add="' + date + '" aria-label="' + (+ym.slice(5, 7)) + "월 " + d + '일에 적기"><span class="w">' + d + "일 " + WD[wd] + (hol ? "<small>" + esc(hol) + "</small>" : "") + '</span><span class="a">' + (t ? '<span class="hv">' + won(t) + "</span>" : "") + "</span></button>" + list.map(r => ledRow(r)).join("");
   }
   const fut = S.future.filter(r => r.ym === ym);
   const table = '<div class="led' + (LG.dense ? " dense" : "") + '">' + (body || '<div class="empty">이 달에는 아직 적은 것이 없습니다.</div>') + (fut.length ? fut.map(r => ledRow(r, { date: 1 })).join("") : "") +
-    '<div class="lsum"><span class="w">쓴 돈 합계' + (st.mov ? "<small>이체 " + won(st.mov) + " 별도</small>" : st.refund > 0 ? "<small>돌려받음 " + won(st.refund) + " 빠짐</small>" : "") + '</span><span class="a num">' + won(st.out) + "</span></div></div>" +
+    '<div class="lsum"><span class="w">쓴 돈 합계' + (st.mov ? "<small>이체 " + won(st.mov) + " 별도</small>" : st.refund > 0 ? "<small>돌려받음 " + won(st.refund) + " 빠짐</small>" : "") + '</span><span class="a"><span class="num">' + won(st.out) + "</span></span></div></div>" +
     '<p class="foot">금액은 할인과 분담을 빼고 <b>실제로 나간 내 몫</b>입니다. 날짜 줄을 누르면 그 날짜로 새로 적고, 기록을 꾹 누르면 베끼기, 환불, 순서 바꾸기가 나옵니다.</p>';
 
   const days = Array.from({ length: lastDay }, (_, i) => i + 1).filter(d => ym + "-" + pad2(d) <= today || dayOut(d));
@@ -122,7 +122,7 @@ function renderLedger() {
 function openDay(date) {
   const rs = S.rows.concat(S.future).filter(r => r.date === date), us = S.rows.concat(S.future).filter(r => r.use === date && r.date !== date), t = sumMine(rs, isOut);
   openModal(sheetHead((+date.slice(5, 7)) + "월 " + (+date.slice(8, 10)) + "일 " + wdOf(date) + "요일", holidayOf(date) ? esc(holidayOf(date)) : "") +
-    (rs.length ? '<div class="led">' + rs.map(r => ledRow(r)).join("") + '<div class="lsum" style="position:static;background:none"><span class="w">쓴 돈</span><span class="a num">' + won(t) + "</span></div></div>" : '<p class="empty">이 날 적은 것이 없습니다.</p>') +
+    (rs.length ? '<div class="led">' + rs.map(r => ledRow(r)).join("") + '<div class="lsum" style="position:static;background:none"><span class="w">쓴 돈</span><span class="a"><span class="num">' + won(t) + "</span></span></div></div>" : '<p class="empty">이 날 적은 것이 없습니다.</p>') +
     (us.length ? '<div class="sec"><h2>이 날 쓰는 것</h2><span class="hint">미리 결제함</span></div><div class="led">' + us.map(r => ledRow(r, { date: 1 })).join("") + "</div>" : "") +
     '<div class="btnrow"><button class="btn" id="dyAdd">이 날짜로 적기</button><button class="btn ghost fit" id="dyNo">닫기</button></div>');
   bindRows($("#modalBody"));

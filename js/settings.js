@@ -8,8 +8,24 @@ function setDay(on) {
   try { localStorage.setItem("jh_day", on ? "1" : "0"); } catch (e) { }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = on ? "#F4F7FB" : "#121A2C";
 }
+/* ---------- 글 속의 금액 가리기 ----------
+   자리마다 표시를 붙여 가리면 화면을 새로 만들 때마다 하나씩 빠진다. 원장의 금액이 실제로 그대로 보이고 있었다.
+   켜져 있는 동안에는 글을 훑어 금액처럼 생긴 것(12,300 이나 61만)을 모두 감싼다. 9,368줄 같은 개수는 둔다 */
+const MONEY = /(?:\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?(?:억|만))원?(?!\s*(?:줄|건|번|명|개|곳|통))/g;
+const HUSHED = ".hv,.big,.amt,.money,.num:not(.keep),.keep,.v,.lrow .a,.fsum b,.tbl td.n,svg,select,option,textarea,script";
+function hushText(root) {
+  if (!document.body.classList.contains("hush")) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), hit = [];
+  while (w.nextNode()) { const n = w.currentNode; MONEY.lastIndex = 0; if (MONEY.test(n.nodeValue) && n.parentElement && !n.parentElement.closest(HUSHED)) hit.push(n); }
+  hit.forEach(n => {
+    const t = n.nodeValue, f = document.createDocumentFragment(); let at = 0;
+    t.replace(MONEY, (m, i) => { f.append(t.slice(at, i), el("span", "hv", esc(m))); at = i + m.length; return m; });
+    f.append(t.slice(at)); n.replaceWith(f);
+  });
+}
 function setHush(on) {
   document.body.classList.toggle("hush", on);
+  hushText(document.body);
   try { localStorage.setItem("jh_hush", on ? "1" : "0"); } catch (e) { }
   const b = $("#hushBtn"); if (b) { b.innerHTML = icon(on ? "눈감음" : "눈"); b.classList.toggle("on", on); b.setAttribute("aria-label", on ? "금액 보이기" : "금액 가리기"); }
 }
