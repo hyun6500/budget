@@ -1,7 +1,7 @@
 /* ===== js/people.js ===== */
 /* people.js - 이름이 어떤 사이인지 안다.
    가계부 줄에는 이름만 적는다. 사이는 사람마다 한 번만 정해 두는 것이라 줄마다 적을 까닭이 없다.
-   보는 차례는 이렇다. [사람] 탭 > 연애 이력의 기간 > 이 사람으로 적은 가장 가까운 줄 > 소개팅 이력 */
+   보는 차례는 이렇다. [사람] 탭 > 연애 이력의 기간(시작 전은 소개팅) > 이 사람으로 적은 가장 가까운 줄 > 소개팅 이력 */
 FILEV.people = CONFIG.APP_VERSION;
 
 /* 고를 수 있는 사이. 앞의 것이 더 자주 쓰인다 */
@@ -42,6 +42,10 @@ function pplIndex() {
 /** 별명을 본 이름으로. 짝은 시트 [사람] 탭의 [다른 이름] 에 있다 */
 function canonName(n) { const t = String(n || "").trim(); return pplIndex().alias.get(t) || t; }
 
+/** 이력 시트의 줄. 다시 만난 사람은 [연애 이력] 에 여러 줄이 있다 */
+const loveOf = n => ((S.people || {}).love || []).filter(x => x.with === n || x.name === n);
+const inIntro = n => ((S.people || {}).intro || []).some(x => x.with === n || x.name === n);
+
 /** 그날 기준으로 어떤 사이인가. 모르면 빈 글 */
 function relOf(name, date) {
   const n = canonName(name), P = pplIndex(), d = date || todayISO();
@@ -49,8 +53,10 @@ function relOf(name, date) {
   if (REL_WORDS.includes(n)) return n;
   const dir = P.dir.get(n);
   if (dir && dir.rel) return dir.rel;
-  const love = ((S.people || {}).love || []).filter(x => x.with === n || x.name === n);
+  const love = loveOf(n), from = love.map(x => x.start).filter(Boolean).sort()[0];
   if (love.some(x => x.start && d >= x.start && (!x.end || d <= x.end))) return "연인";
+  /* 시작한 날을 알면 그 전은 소개팅이다. 가장 가까운 줄로 어림하면 시작 전날이 첫날의 데이트를 따라간다 */
+  if (from && d < from && inIntro(n)) return "소개팅";
   const seen = P.seen.get(n);
   if (seen) {
     /* 이 날짜와 가장 가까운 줄이 무엇으로 적혀 있었나 */
@@ -65,21 +71,24 @@ function relOf(name, date) {
     if (best) return best;
   }
   if (love.length) return "연인";
-  if (((S.people || {}).intro || []).some(x => x.with === n || x.name === n)) return "소개팅";
+  if (inIntro(n)) return "소개팅";
   return "";
 }
 
-/** 요즘 만나는 사람. 데이트로 적은 줄이 60일 안에 있으면 그 이름 */
+/** 요즘 만나는 사람. 데이트로 적은 줄이 60일 안에 있으면 그 이름.
+    [연애 이력] 에 끝난 날이 적혀 있으면 그 뒤로는 내밀지 않는다 */
 function partnerOn(date) {
   const d = date || todayISO();
-  let hit = "";
   for (let i = S.rows.length - 1; i >= 0; i--) {
     const r = S.rows[i];
     if (r.date > d) continue;
     if (dayDiff(r.date, d) > 60) break;
-    if (r.with && (r.theme === "데이트" || r.treat === "연인")) { hit = canonName(splitNames(r.with)[0]); break; }
+    if (!r.with || !(r.theme === "데이트" || r.treat === "연인")) continue;
+    const n = canonName(splitNames(r.with)[0]), love = loveOf(n);
+    if (love.length && love.every(x => x.end && d > x.end)) continue;
+    return n;
   }
-  return hit;
+  return "";
 }
 
 /* 동행 칸에 들어 있지만 사람이 아닌 말. 메모로 적을 것을 잘못 적은 것이다 */
