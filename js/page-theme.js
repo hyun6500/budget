@@ -76,7 +76,9 @@ function romanceHTML(which) {
   const P = S.people || {}, intro = which === "소개팅", raw = (intro ? P.intro : P.love) || [], apps = raw.filter(x => x.kind === "앱 과금"), list = raw.filter(x => x.kind !== "앱 과금");
   if (!list.length) return "";
   const spent = nm => { const x = pplIndex().seen.get(canonName(nm)), rs = x ? x.rows.filter(isOut) : []; return { mine: sumMine(rs), n: rs.length }; };
-  const rows = list.map(x => { const nm = x.with || x.name, s = x.mine ? { mine: x.mine, n: x.cnt } : spent(nm); return { idx: x.idx || 0, name: nm, route: x.route, maker: (x.maker || "").trim(), first: intro ? x.first || x.start : x.start || x.first, met: x.n, mine: s.mine, cnt: s.n || 0, per: s.n ? Math.round(s.mine / s.n) : 0, love: (x.next || "").indexOf("연애") >= 0, days: x.days }; });
+  /* 시트가 세어 준 값을 그대로 쓴다. 집계 기간을 일부러 비운 줄(첫날부터 연애, 이름이 같은 다른 줄)은 0 이 맞다.
+     그것을 이름으로 다시 세면 연애에 쓴 돈이 소개팅에도 들어간다. 방금 앱에서 더해 시트 값이 아직 없는 사람만 이름으로 센다 */
+  const rows = list.map(x => { const nm = x.with || x.name, s = x.from === undefined ? spent(nm) : { mine: x.mine || 0, n: x.cnt || 0 }; return { idx: x.idx || 0, name: nm, route: x.route, maker: (x.maker || "").trim(), first: intro ? x.first || x.start : x.start || x.first, met: x.n, mine: s.mine, cnt: s.n || 0, per: s.n ? Math.round(s.mine / s.n) : 0, love: (x.next || "").indexOf("연애") >= 0, days: x.days }; });
   /* 소개팅은 이름이 같아도 다른 사람일 수 있어 줄마다 센다. 연애는 다시 만난 사람이 두 줄이라 이름으로 센다 */
   const heads = a => intro ? a.length : new Set(a.map(r => r.name)).size, all = heads(rows);
   const tot = rows.reduce((a, r) => a + r.mine, 0), paid = heads(rows.filter(r => r.mine > 0)), love = rows.filter(r => r.love).length;

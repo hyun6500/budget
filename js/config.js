@@ -12,7 +12,7 @@ const CONFIG = {
   APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbyqKheI47Vahw_8P_4j6IKi223UhCASM1LKtsprKacJ9JLg2uD7k0EW_H1OMw-pTO8dSg/exec",
 
   // 화면 파일 버전. Code.gs 를 고칠 때만 SERVER_EXPECTED 를 올립니다
-  APP_VERSION: "v3.0.4",
+  APP_VERSION: "v3.0.5",
   SERVER_EXPECTED: "10",
 
   OWNER: "주현",
