@@ -29,8 +29,8 @@ function payList() {
   S.rows.forEach((r, i) => { if (i >= from && r.pay) n.set(r.pay, (n.get(r.pay) || 0) + 1); });
   return a.sort((x, y) => (n.get(y) || 0) - (n.get(x) || 0));
 }
-/** 세 글자 이름은 성을 떼고 부른다 */
-const callName = n => /^[가-힣]{3}$/.test(n) && !REL_WORDS.includes(n) ? n.slice(1) : n;
+/** 이력에 온 이름으로 적힌 사람은 성을 떼고 부른다. 세 글자라고 다 떼면 모임 이름의 첫 글자가 잘린다 */
+const callName = n => /^[가-힣]{3}$/.test(n) && (loveOf(n).length || inIntro(n)) ? n.slice(1) : n;
 
 /* ---------- 폼의 상태 ---------- */
 function blankForm(v) {
@@ -371,10 +371,14 @@ function subGuess(F) {
   Array.from(m.entries()).sort((a, b) => b[1] - a[1]).forEach(x => { if (out.length < 6) add(x[0]); });
   return out.slice(0, 6);
 }
+/** 기간을 이르는 말. 당일, 1박 2일 */
+const spanName = x => x.kind !== "행사" && x.from && x.to ? nightsLabel(Math.max(0, dayDiff(x.from, x.to))) : "";
+/** 이름 끝에 붙은 기간 말을 새 기간으로 바꾼다. 손으로 고친 이름이어도 기간은 날짜를 따라가야 한다 */
+const retail = (name, was, now) => was && now && was !== now && name.trim().endsWith(was) ? name.trim().slice(0, -was.length) + now : name;
 /** 여행 이름 짓기. 누구 지역 기간 */
 function tripName(F, mk) {
   const w = F.who.filter(n => n !== "혼자").slice(0, 2).map(callName).join(" ") || (F.who.includes("혼자") ? "혼자" : "");
-  return [w, mk.area.trim(), mk.kind === "행사" ? "" : mk.from && mk.to ? nightsLabel(Math.max(0, dayDiff(mk.from, mk.to))) : ""].filter(Boolean).join(" ");
+  return [w, mk.area.trim(), spanName(mk)].filter(Boolean).join(" ");
 }
 /** 세부내역에 적은 (12/30) 을 쓰는 날로 읽는다. 결제한 날부터 반년 안쪽일 때만. 지난 날짜를 적은 것을 내년으로 읽지 않는다 */
 function useFromDetail(F) {
@@ -519,6 +523,16 @@ function mountForm(root, F, opt) {
     H.paint();
   });
 
+  /* 새 여행의 칸 하나를 고쳤다 */
+  const setMk = (k, v) => {
+    const x = H.F.trip.make, was = spanName(x);
+    x[k.slice(2)] = v;
+    if (k === "mkname") x.auto = !v.trim();
+    if (k === "mkfrom" && (!x.to || x.to < v)) { x.to = v; $f("mkto").value = v; }
+    if (k !== "mkname") { x.name = x.auto ? tripName(H.F, x) : retail(x.name, was, spanName(x)); $f("mkname").value = x.name; }
+    const b = root.querySelector('[data-p="mksame"]'); if (b) b.innerHTML = mkSame(allEvents().filter(z => z.name === x.name.trim()));
+    light();
+  };
   root.addEventListener("input", e => {
     const k = e.target.dataset.f, G = H.F, v = e.target.value;
     if (!k) return;
@@ -544,15 +558,7 @@ function mountForm(root, F, opt) {
       light();
     }
     else if (k === "discBy") { G.discBy = v; light(); }
-    else if (k.slice(0, 2) === "mk") {
-      const x = G.trip.make;
-      x[k.slice(2)] = v;
-      if (k === "mkname") x.auto = !v.trim();
-      if (k === "mkfrom" && (!x.to || x.to < v)) { x.to = v; $f("mkto").value = v; }
-      if (k !== "mkname" && x.auto) { x.name = tripName(G, x); $f("mkname").value = x.name; }
-      const b = root.querySelector('[data-p="mksame"]'); if (b) b.innerHTML = mkSame(allEvents().filter(z => z.name === x.name.trim()));
-      light();
-    }
+    else if (k.slice(0, 2) === "mk") setMk(k, v);
   });
   root.addEventListener("change", e => {
     const k = e.target.dataset.f, G = H.F, v = e.target.value;
@@ -562,6 +568,8 @@ function mountForm(root, F, opt) {
     else if (k === "detail") H.paint();
     else if (k === "amt") { if (G.place) G.sg = suggestFor(G.place, G.amt); H.paint(); }
     else if (k === "whonew") commitName();
+    /* 날짜와 갈래는 change 만 보내는 브라우저가 있다 */
+    else if (k && k.slice(0, 2) === "mk" && G.trip && G.trip.make && G.trip.make[k.slice(2)] !== v) setMk(k, v);
     else if (k === "place") setTimeout(() => { if (H.F.placeHits !== null || !H.F.sg) settlePlace(); }, 160);   /* 바로 밑의 후보를 누르는 중일 수 있다 */
   });
   root.addEventListener("keydown", e => {

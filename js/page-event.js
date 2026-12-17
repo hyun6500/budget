@@ -104,10 +104,13 @@ function openEventEdit(id) {
     (e && !e.loose ? '<div class="sec"><h2>다른 일</h2></div><div class="sets">' + (others.length ? '<div class="set"><b>다른 여행에 합치기</b><small><select id="eeInto" style="margin-top:6px"><option value=""></option>' + others.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + " (" + esc(spanLabel(x.from, x.to)) + ")</option>").join("") + '</select></small><div class="r"><button class="btn ghost sm" id="eeMerge">합치기</button></div></div>' : "") +
       '<div class="set"><b>목록에서 지우기</b><small>' + (e.rows.length ? "묶인 " + e.rows.length + "줄은 그대로 남고 여행 표시만 떨어집니다" : "묶인 줄이 없습니다") + '</small><div class="r"><button class="btn ghost sm" id="eeDrop">지우기</button></div></div></div>' : ""));
   const g = k => $("#ee_" + k).value.trim(), auto = () => tripLabel(splitNames(g("who")), g("area"), g("from"), g("to"), g("kind"));
-  let last = v.name ? (v.name === auto() ? v.name : null) : "";
+  const span = () => spanName({ kind: g("kind"), from: g("from"), to: g("to") });
+  let last = v.name ? (v.name === auto() ? v.name : null) : "", was = span();
   ["area", "kind", "from", "to", "who"].forEach(k => { $("#ee_" + k).addEventListener(k === "area" || k === "who" ? "input" : "change", () => {
     if (k === "from" && (!g("to") || g("to") < g("from"))) $("#ee_to").value = g("from");
-    if (last !== null && $("#ee_name").value === last) { last = auto(); $("#ee_name").value = last; }
+    const nm = $("#ee_name");
+    if (last !== null && nm.value === last) { last = auto(); nm.value = last; } else nm.value = retail(nm.value, was, span());
+    was = span();
   }); });
   $("#eeNo").onclick = () => e ? openEventDetail(id) : closeModal(true);
   const run = async (b, label, fn) => { if (!await ensureAuth()) return; const n = $(b), was = n.textContent; n.disabled = true; n.textContent = label; try { await fn(); } catch (x) { n.disabled = false; n.textContent = was; toast("실패: " + x.message, 4500); } };
