@@ -76,32 +76,34 @@ function romanceHTML(which) {
   const P = S.people || {}, intro = which === "소개팅", raw = (intro ? P.intro : P.love) || [], apps = raw.filter(x => x.kind === "앱 과금"), list = raw.filter(x => x.kind !== "앱 과금");
   if (!list.length) return "";
   const spent = nm => { const x = pplIndex().seen.get(canonName(nm)), rs = x ? x.rows.filter(isOut) : []; return { mine: sumMine(rs), n: rs.length }; };
-  const rows = list.map(x => { const nm = x.with || x.name, s = x.mine ? { mine: x.mine, n: x.cnt } : spent(nm); return { idx: x.idx || 0, name: nm, route: x.route, maker: (x.maker || "").trim(), first: x.first || x.start, met: x.n, mine: s.mine, cnt: s.n || 0, per: s.n ? Math.round(s.mine / s.n) : 0, love: (x.next || "").indexOf("연애") >= 0, days: x.days }; });
-  const tot = rows.reduce((a, r) => a + r.mine, 0), paid = rows.filter(r => r.mine > 0), love = rows.filter(r => r.love).length;
-  const head = cardHTML(which + " 이력", "이력 시트에서", '<div class="kpis">' + [["만난 사람", rows.length + "명", ""], intro ? ["연애로 이어짐", love + "명", Math.round(love / rows.length * 100) + "%"] : null, ["쓴 돈", won(tot), paid.length + "명에게"], ["한 사람에게", won(tot / Math.max(1, paid.length)), "돈을 쓴 사람만"]].filter(Boolean).map(([l, v, s]) => '<div class="kpi"><span class="l">' + l + '</span><span class="v num">' + v + "</span>" + (s ? '<span class="s">' + s + "</span>" : "") + "</div>").join("") + "</div>");
+  const rows = list.map(x => { const nm = x.with || x.name, s = x.mine ? { mine: x.mine, n: x.cnt } : spent(nm); return { idx: x.idx || 0, name: nm, route: x.route, maker: (x.maker || "").trim(), first: intro ? x.first || x.start : x.start || x.first, met: x.n, mine: s.mine, cnt: s.n || 0, per: s.n ? Math.round(s.mine / s.n) : 0, love: (x.next || "").indexOf("연애") >= 0, days: x.days }; });
+  /* 소개팅은 이름이 같아도 다른 사람일 수 있어 줄마다 센다. 연애는 다시 만난 사람이 두 줄이라 이름으로 센다 */
+  const heads = a => intro ? a.length : new Set(a.map(r => r.name)).size, all = heads(rows);
+  const tot = rows.reduce((a, r) => a + r.mine, 0), paid = heads(rows.filter(r => r.mine > 0)), love = rows.filter(r => r.love).length;
+  const head = cardHTML(which + " 이력", "이력 시트에서", '<div class="kpis">' + [["만난 사람", all + "명", all < rows.length ? "연애는 " + rows.length + "번" : ""], intro ? ["연애로 이어짐", love + "명", Math.round(love / rows.length * 100) + "%"] : null, ["쓴 돈", won(tot), paid + "명에게"], ["한 사람에게", won(tot / Math.max(1, paid)), "돈을 쓴 사람만"]].filter(Boolean).map(([l, v, s]) => '<div class="kpi"><span class="l">' + l + '</span><span class="v num">' + v + "</span>" + (s ? '<span class="s">' + s + "</span>" : "") + "</div>").join("") + "</div>");
 
-  const group = key => { const m = new Map(); rows.forEach(r => { const k = r[key]; if (!k) return; const o = m.get(k) || { key: k, n: 0, love: 0, sum: 0 }; o.n++; o.sum += r.mine; if (r.love) o.love++; m.set(k, o); }); return Array.from(m.values()).map(o => Object.assign(o, { mine: o.n })).sort((a, b) => b.n - a.n); };
-  const gl = (title, hint, a, n) => a.length ? cardHTML(title, hint, rankList(a.slice(0, n), a[0].n, { noIcon: true, full: false, unit: "", val: it => it.n + "명", color: () => "var(--c5)", extra: it => Math.round(it.n / rows.length * 100) + "%" + (intro && it.love ? "</span><span>연애로 " + it.love + "명" : "") + (it.sum ? "</span><span>쓴 돈 " + won(it.sum) : "") })) : "";
+  const group = key => { const m = new Map(); rows.forEach(r => { const k = r[key]; if (!k) return; const o = m.get(k) || { key: k, n: 0, love: 0, sum: 0, rs: [] }; o.rs.push(r); o.sum += r.mine; if (r.love) o.love++; m.set(k, o); }); return Array.from(m.values()).map(o => { o.n = heads(o.rs); return Object.assign(o, { mine: o.n }); }).sort((a, b) => b.n - a.n); };
+  const gl = (title, hint, a, n) => a.length ? cardHTML(title, hint, rankList(a.slice(0, n), a[0].n, { noIcon: true, full: false, unit: "", val: it => it.n + "명", color: () => "var(--c5)", extra: it => Math.round(it.n / all * 100) + "%" + (intro && it.love ? "</span><span>연애로 " + it.love + "명" : "") + (it.sum ? "</span><span>쓴 돈 " + won(it.sum) : "") })) : "";
   const at = apps.reduce((a, x) => a + (x.mine || x.spent || 0), 0), via = rows.filter(r => r.route === "앱").length;
   const appCard = apps.length ? cardHTML("앱에 쓴 돈", "사람에게 쓴 돈과 따로", rankList(apps.map(x => ({ key: x.name, mine: x.mine || x.spent || 0, n: x.cnt || 0 })).sort((a, b) => b.mine - a.mine), 0, { noIcon: true, full: false, unit: "번 결제", color: () => "var(--c1)" }) + '<div class="rows"><div class="row tot"><div class="nm">합계</div><div class="amt num">' + won(at) + "</div></div></div>" + (via ? '<p class="foot">앱으로 만난 사람이 ' + via + "명이라 한 사람을 만나는 데 앱 값이 " + won(at / via) + "원 들었습니다.</p>" : "")) : "";
-  const yr = new Map(); rows.forEach(r => { const y = (r.first || "").slice(0, 4); if (y) yr.set(y, (yr.get(y) || 0) + 1); });
-  const ys = Array.from(yr.entries()).sort((a, b) => a[0] < b[0] ? -1 : 1), cnt = { fmt: v => v + "명", short: v => String(v), color: "var(--c5)", h: 140 };
-  const yearCard = ys.length > 1 ? cardHTML("해마다 몇 명", "첫 만남 기준", barsHTML(ys.map(([y, n]) => ({ key: y.slice(2), t: y + "년", mine: n })), Object.assign({ label: "해마다 만난 사람" }, cnt))) : "";
+  const yr = new Map(); rows.forEach(r => { const y = (r.first || "").slice(0, 4); if (y) yr.set(y, (yr.get(y) || []).concat(r)); });
+  const ys = Array.from(yr.entries()).map(([y, a]) => [y, heads(a)]).sort((a, b) => a[0] < b[0] ? -1 : 1), cnt = { fmt: v => v + "명", short: v => String(v), color: "var(--c5)", h: 140 };
+  const yearCard = ys.length > 1 ? cardHTML("해마다 몇 명", intro ? "첫 만남 기준" : "시작한 해 기준", barsHTML(ys.map(([y, n]) => ({ key: y.slice(2), t: y + "년", mine: n })), Object.assign({ label: "해마다 만난 사람" }, cnt))) : "";
   const bk = [["1번", r => r.met <= 1], ["2번", r => r.met === 2], ["3번", r => r.met === 3], ["4~5번", r => r.met >= 4 && r.met <= 5], ["6번 넘게", r => r.met >= 6]], wn = rows.filter(r => r.met > 0);
   const metCard = intro && wn.length ? cardHTML("몇 번 만났나", wn.length + "명", barsHTML(bk.map(([k, f]) => ({ key: k, mine: wn.filter(f).length })), Object.assign({ label: "만난 횟수" }, cnt))) : "";
   return head + (intro ? introCalHTML() : "") + appCard + gl("어떻게 만났나", "사람 수", group("route"), 8) + gl("누가 이어 줬나", "주선자와 앱", group("maker"), 12) + yearCard + metCard + peopleTable(rows, intro);
 }
 function peopleTable(rows, intro) {
-  const cols = PCOLS.map(c => c.k === "met" && !intro ? { k: "days", t: "교제일", n: 1 } : c), key = cols.some(c => c.k === TH.sort) ? TH.sort : "idx";
+  const unit = intro ? "명" : "줄", cols = PCOLS.map(c => intro ? c : c.k === "met" ? { k: "days", t: "교제일", n: 1 } : c.k === "first" ? { k: "first", t: "연애 시작" } : c), key = cols.some(c => c.k === TH.sort) ? TH.sort : "idx";
   const list = rows.slice().sort((a, b) => {
     const x = a[key], y = b[key], ex = x === "" || x == null, ey = y === "" || y == null;
     if (ex !== ey) return ex ? 1 : -1;                /* 빈칸은 방향과 상관없이 늘 아래로 */
     const d = (typeof x === "number" ? x - y : String(x).localeCompare(String(y), "ko")) || a.idx - b.idx;
     return TH.desc ? -d : d;
   }), show = TH.all ? list : list.slice(0, 15);
-  return '<section class="card wide"><div class="sec"><h2>사람별</h2><span class="hint">' + rows.length + '명. 머리글을 누르면 그 차례로</span></div><div class="tscroll" style="max-height:none"><table class="tbl ptbl"><thead><tr>' + cols.map(c => '<th class="sortable' + (c.n ? " n" : "") + (c.k === key ? " on" : "") + '" data-pc="' + c.k + '">' + c.t + (c.k === key ? "<i>" + (TH.desc ? "큰 것부터" : "작은 것부터") + "</i>" : "") + "</th>").join("") + "</tr></thead><tbody>" +
+  return '<section class="card wide"><div class="sec"><h2>사람별</h2><span class="hint">' + rows.length + unit + '. 머리글을 누르면 그 차례로</span></div><div class="tscroll" style="max-height:none"><table class="tbl ptbl"><thead><tr>' + cols.map(c => '<th class="sortable' + (c.n ? " n" : "") + (c.k === key ? " on" : "") + '" data-pc="' + c.k + '">' + c.t + (c.k === key ? "<i>" + (TH.desc ? "큰 것부터" : "작은 것부터") + "</i>" : "") + "</th>").join("") + "</tr></thead><tbody>" +
     show.map(r => "<tr>" + cols.map(c => c.k === "name" ? '<td class="nm">' + esc(r.name) + (r.love ? ' <span class="rfchip">연애</span>' : "") + "</td>" : c.n ? '<td class="n">' + (r[c.k] ? won(r[c.k]) : "") + "</td>" : "<td>" + esc(r[c.k] || "") + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>" +
-    (rows.length > 15 ? '<button class="btn ghost sm morebtn" id="pMore">' + (TH.all ? "접기" : rows.length + "명 모두 보기") + "</button>" : "") +
+    (rows.length > 15 ? '<button class="btn ghost sm morebtn" id="pMore">' + (TH.all ? "접기" : rows.length + unit + " 모두 보기") + "</button>" : "") +
     '<p class="foot">쓴 돈은 [입력] 시트의 동행 칸과 이름이 같아야 잡힙니다. 첫 만남이나 연애 시작일을 고쳤다면 집계 기간을 다시 잡아 주세요. 연애로 이어진 사람은 시작 전날까지만 소개팅으로 셉니다. ' +
     /* 서버 9 는 시작 전날을 하루 더 앞으로 잡는다. 누르면 맞던 칸이 틀어지므로 10 부터 연다 */
     (parseInt(S.server, 10) >= 10 ? '<button class="lnk" id="histSync">집계 기간 다시 잡기</button>' : "다시 잡기는 서버를 10 판으로 배포하면 열립니다.") + "</p></section>";
