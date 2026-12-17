@@ -102,7 +102,9 @@ function peopleTable(rows, intro) {
   return '<section class="card wide"><div class="sec"><h2>사람별</h2><span class="hint">' + rows.length + '명. 머리글을 누르면 그 차례로</span></div><div class="tscroll" style="max-height:none"><table class="tbl ptbl"><thead><tr>' + cols.map(c => '<th class="sortable' + (c.n ? " n" : "") + (c.k === key ? " on" : "") + '" data-pc="' + c.k + '">' + c.t + (c.k === key ? "<i>" + (TH.desc ? "큰 것부터" : "작은 것부터") + "</i>" : "") + "</th>").join("") + "</tr></thead><tbody>" +
     show.map(r => "<tr>" + cols.map(c => c.k === "name" ? '<td class="nm">' + esc(r.name) + (r.love ? ' <span class="rfchip">연애</span>' : "") + "</td>" : c.n ? '<td class="n">' + (r[c.k] ? won(r[c.k]) : "") + "</td>" : "<td>" + esc(r[c.k] || "") + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>" +
     (rows.length > 15 ? '<button class="btn ghost sm morebtn" id="pMore">' + (TH.all ? "접기" : rows.length + "명 모두 보기") + "</button>" : "") +
-    '<p class="foot">쓴 돈은 [입력] 시트의 동행 칸과 이름이 같아야 잡힙니다. 첫 만남이나 연애 시작일을 고쳤다면 집계 기간을 다시 잡아 주세요. 연애로 이어진 사람은 시작 전날까지만 소개팅으로 셉니다. <button class="lnk" id="histSync">집계 기간 다시 잡기</button></p></section>';
+    '<p class="foot">쓴 돈은 [입력] 시트의 동행 칸과 이름이 같아야 잡힙니다. 첫 만남이나 연애 시작일을 고쳤다면 집계 기간을 다시 잡아 주세요. 연애로 이어진 사람은 시작 전날까지만 소개팅으로 셉니다. ' +
+    /* 서버 9 는 시작 전날을 하루 더 앞으로 잡는다. 누르면 맞던 칸이 틀어지므로 10 부터 연다 */
+    (parseInt(S.server, 10) >= 10 ? '<button class="lnk" id="histSync">집계 기간 다시 잡기</button>' : "다시 잡기는 서버를 10 판으로 배포하면 열립니다.") + "</p></section>";
 }
 function bindRomance(box) {
   $$("[data-pc]", box).forEach(h => h.onclick = () => { const k = h.dataset.pc, y = window.scrollY; if (TH.sort === k) TH.desc = !TH.desc; else { TH.sort = k; TH.desc = /^(mine|per|met|days|idx|first)$/.test(k); } renderTheme(); window.scrollTo(0, y); });
