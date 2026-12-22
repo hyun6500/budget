@@ -70,9 +70,9 @@ const CHECKS = [
   },
   {
     id: "trip", title: "어느 여행인지 모르는 여행 지출",
-    why: "여행으로 잡히는데 [건 목록] 의 어느 여행과도 이어지지 않았습니다. 집에 다녀온 항공권처럼 여행이 아니면 [맞습니다] 로 넘기세요.",
+    why: "여행으로 분류됐는데 [건 목록] 의 어느 여행과도 이어지지 않았습니다. 놀이공원 표나 여권처럼 여행이 아니면 [맞습니다] 로 넘기세요.",
     rows: () => S.rows.filter(r => (r.theme === "여행" || r.big === "여행") && !evKey(r) && isOut(r) && r.amt > 0),
-    cells: r => allEvents().filter(e => e.known && Math.abs(dayDiff(r.use || r.date, e.from)) <= 60).slice(0, 4).map(e => cellOf(e.name, { event: e.name, eventId: e.id }, (r.use || r.date) >= e.from && (r.use || r.date) <= e.to)),
+    cells: r => allEvents().filter(e => e.known && Math.abs(dayDiff(r.use || r.date, e.from)) <= 60).slice(0, 4).map(e => cellOf(e.short + ", " + spanLabel(e.from, e.to), { event: e.name, eventId: e.id }, (r.use || r.date) >= e.from && (r.use || r.date) <= e.to)),
     more: { text: "여러 줄을 한 여행으로 묶기", run: () => openGrouper() },
   },
   {

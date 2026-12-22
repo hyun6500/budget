@@ -12,9 +12,23 @@ const REL_TREAT = { "연인": "연인", "부모님": "부모님", "동생": "동
 /* 사람 이름이 아니라 사이 자체인 말. 누구에게 썼는지만 남기면 되는 것들 */
 const REL_WORDS = ["혼자", "부모님", "동생", "가족", "연인", "지인", "동료", "친척", "조부모", "조카/아이"];
 
+/** 쉼표로 나눈 이름들. 괄호 속에서는 자르지 않는다. 모임(사람, 사람) 을 잘라 모임 이름과 사람이 깨진 채 나오고 있었다 */
 function splitNames(s) {
-  return String(s || "").split(/[,;\/&]/).map(x => x.trim()).filter(Boolean);
+  const t = String(s || ""), cut = /[,;\/&]/, out = [];
+  let cur = "", dep = 0;
+  for (const ch of t) {
+    if (ch === "(") dep++; else if (ch === ")") dep = Math.max(0, dep - 1);
+    if (!dep && cut.test(ch)) { out.push(cur); cur = ""; } else cur += ch;
+  }
+  return (dep ? t.split(cut) : out.concat(cur)).map(x => x.trim()).filter(Boolean);   /* 괄호가 안 닫혔으면 예전처럼 자른다 */
 }
+/** 모임(사람, 사람) 에서 모임만. 사이와 별명은 모임 이름으로 찾는다 */
+const WITH_MEM = /^([^()]+)\(([^()]*)\)$/;
+const bareName = n => { const t = String(n || "").trim(), m = t.match(WITH_MEM); return m ? m[1].trim() : t; };
+/** 괄호에 적은 그 모임의 사람들 */
+const membersOf = n => { const m = String(n || "").trim().match(WITH_MEM); return m ? splitNames(m[2]) : []; };
+/** 이력에 온 이름으로 적힌 사람은 성을 떼고 부른다. 세 글자라고 다 떼면 모임 이름의 첫 글자가 잘린다 */
+const callName = n => /^[가-힣]{3}$/.test(n) && (loveOf(n).length || inIntro(n)) ? n.slice(1) : n;
 
 const PPL = { rev: -1, alias: null, dir: null, seen: null, apps: null };
 function pplIndex() {
@@ -31,7 +45,7 @@ function pplIndex() {
   for (const r of S.rows) {
     if (!r.with) continue;
     for (const raw of splitNames(r.with)) {
-      const n = PPL.alias.get(raw) || raw;
+      const n = PPL.alias.get(raw) || PPL.alias.get(bareName(raw)) || bareName(raw);
       const o = PPL.seen.get(n) || { name: n, n: 0, last: "", first: r.date, rows: [] };
       o.n++; o.last = r.date; o.rows.push(r); PPL.seen.set(n, o);
     }
@@ -40,7 +54,9 @@ function pplIndex() {
   return PPL;
 }
 /** 별명을 본 이름으로. 짝은 시트 [사람] 탭의 [다른 이름] 에 있다 */
-function canonName(n) { const t = String(n || "").trim(); return pplIndex().alias.get(t) || t; }
+function canonName(n) { const t = String(n || "").trim(), A = pplIndex().alias, b = bareName(t); return A.get(t) || A.get(b) || b; }
+/** 사람이 아니라 모임인가. 시트 [사람] 탭의 관계가 [모임] 이거나, 괄호에 사람들을 적어 둔 이름 */
+const isGroup = (n, date) => relOf(n, date) === "모임" || membersOf(n).length > 0;
 
 /** 이력 시트의 줄. 다시 만난 사람은 [연애 이력] 에 여러 줄이 있다 */
 const loveOf = n => ((S.people || {}).love || []).filter(x => x.with === n || x.name === n);

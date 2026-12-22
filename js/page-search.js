@@ -5,7 +5,7 @@ FILEV.search = CONFIG.APP_VERSION;
 const SR = { q: "", span: "all", kind: "", sort: "date", n: 60, t: 0, bulk: false, sel: new Set(), set: {} };
 
 /** 한 줄을 말뭉치로 편다. 여기 있는 것은 전부 찾을 수 있다 */
-const srHay = r => [r.date, r.place, r.detail, r.memo, r.sub, r.big, r.with, eventName(r), r.treat, r.theme, r.situ, r.pay, r.discBy, r.share, "no." + r.no].join(" ").toLowerCase();
+const srHay = r => [r.date, r.place, r.detail, r.memo, r.sub, r.big, r.with, eventHay(r), r.treat, r.theme, r.situ, r.pay, r.discBy, r.share, "no." + r.no].join(" ").toLowerCase();
 
 /** 띄어쓰기로 나눈 낱말이 모두 들어 있어야 걸린다. 앞에 빼기를 붙이면 그 말이 없는 줄만 */
 function srFind() {
@@ -47,7 +47,7 @@ function paintSearch() {
   const rs = srFind();
   if (!rs.length) { box.innerHTML = '<div class="empty">찾은 것이 없습니다. 낱말을 줄이거나 기간을 넓혀 보세요.</div>'; return; }
   SR.found = rs;
-  const pickRow = r => '<label class="rfcheck"><input type="checkbox" data-sn="' + r.no + '"' + (SR.sel.has(r.no) ? " checked" : "") + "><span>" + esc(r.place) + " " + won(r.amt) + "<b>" + r.date.slice(2).replace(/-/g, ".") + " " + esc([r.sub, r.detail, r.with, eventName(r)].filter(Boolean).join(", ")) + "</b></span></label>";
+  const pickRow = r => '<label class="rfcheck"><input type="checkbox" data-sn="' + r.no + '"' + (SR.sel.has(r.no) ? " checked" : "") + "><span>" + esc(r.place) + " " + won(r.amt) + "<b>" + r.date.slice(2).replace(/-/g, ".") + " " + esc([r.sub, r.detail, r.with, eventShort(r)].filter(Boolean).join(", ")) + "</b></span></label>";
   box.innerHTML = srSummary(rs) + '<section class="card"><div class="sec"><h2>줄</h2><button class="lnk" id="srBulk">' + (SR.bulk ? "그만 고르기" : "여러 줄 한꺼번에 고치기") + "</button></div><div class=\"chips\">" + [["date", "최근 것부터"], ["old", "옛것부터"], ["amt", "큰 것부터"]].map(([k, n]) => chipB("sro", k, n, SR.sort === k)).join("") + "</div>" +
     (SR.bulk ? '<div class="chips wrap" style="margin-bottom:8px">' + chipB("sall", "1", "찾은 " + won(rs.length) + "줄 모두", false) + chipB("sall", "0", "모두 빼기", false, "", "soft") + "</div>" + rs.slice(0, SR.n).map(pickRow).join("") : '<div class="led">' + rs.slice(0, SR.n).map(r => ledRow(r, { date: 1 })).join("") + "</div>") +
     (rs.length > SR.n ? '<button class="btn ghost sm morebtn" id="srMore">' + won(rs.length - SR.n) + "줄 더 보기</button>" : "") + "</section>" + (SR.bulk ? '<div class="ckbar"' + (SR.sel.size ? "" : " hidden") + '><button class="btn" id="srGo">고른 ' + won(SR.sel.size) + "줄 고치기</button></div>" : "");

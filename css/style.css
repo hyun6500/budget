@@ -326,8 +326,8 @@ body.day .fld>span em,body.day .fl>span em{color:var(--alert)}
 .q>.ql em.must{color:var(--gold)}
 .q.need>.ql,.q.need>.ql em{color:var(--alert)}
 .q.need .qbox{box-shadow:-11px 0 0 -8px var(--alert)}
-.q .qh{font-size:13px;color:var(--ink3);margin-top:8px;line-height:1.55}
-.q .qh b{color:var(--ink2);font-weight:600}
+.qh{font-size:13px;color:var(--ink3);margin-top:8px;line-height:1.55}
+.qh b{color:var(--ink2);font-weight:600}
 .amtbox{position:relative;border-bottom:3px double var(--rule2);display:flex;align-items:baseline;gap:6px;margin-bottom:4px}
 .amtbox input{border:0;background:none!important;border-radius:0;padding:0;min-height:62px;font-size:40px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .amtbox input:focus{outline:0}
@@ -465,6 +465,32 @@ body.day .fld>span em,body.day .fl>span em{color:var(--alert)}
 .evc.on{background:var(--penwash);box-shadow:inset 3px 0 0 var(--pen)}
 .evc .d{font-size:14px;font-weight:600;display:flex;justify-content:space-between;gap:10px} .evc .m{font-size:12.5px;color:var(--ink3);margin-top:1px}
 .evk{font-size:12px;color:var(--ink3);font-weight:500;margin-left:7px}
+
+/* ---------- 여행 ----------
+   제목이 길어 두 줄이 되기도 한다. 자르지 않고 다 보인다. 앞의 [국내] 와 끝의 동행은 흐리게 두어 어디 며칠인지가 먼저 읽힌다 */
+.row.jny{align-items:start;padding:11px 0}
+.row.jny .nm{white-space:normal;overflow:visible;line-height:1.42}
+.row.jny .amt.off{font-size:13px;font-weight:500;color:var(--ink3);line-height:1.6}
+.row.jny .meta .mm{color:var(--gold)}
+.sd{font-style:normal;font-weight:500;color:var(--ink3);display:inline-block}
+.shead h2 .sd{font-family:var(--font);font-size:.8em;color:var(--ink2)}
+.yh{display:flex;align-items:baseline;gap:10px;padding:18px 0 5px;border-bottom:1px solid var(--rule2);font-size:12.5px;color:var(--ink3)}
+.yh b{font-size:14px;color:var(--ink2)} .yh .num{margin-left:auto} .rows>.yh:first-child{padding-top:2px}
+/* 시도 칸. 간 횟수가 많을수록 바탕에서 멀어진다. 색은 자산의 파란 네 단계(밤낮 따로 검사한 것)를 거꾸로 쓴다 */
+:root{--vt1:#FFFFFF;--vt2:#0B0E14;--vt3:#0B0E14;--vt4:#0B0E14}
+body.day{--vt1:#0B0E14;--vt2:#0B0E14;--vt3:#FFFFFF;--vt4:#FFFFFF}
+.rgs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.rg{border:1px solid var(--rule);border-radius:8px;background:none;min-height:46px;padding:4px 9px;display:flex;align-items:center;justify-content:space-between;gap:4px;text-align:left;color:var(--ink3);min-width:0}
+.rg b{font-size:13px;font-weight:600} .rg span{font-size:15px;font-weight:700;font-variant-numeric:tabular-nums}
+div.rg span{font-size:13px;font-weight:500;opacity:.7}
+.rg.v1{background:var(--lq3);border-color:var(--lq3);color:var(--vt1)} .rg.v2{background:var(--lq2);border-color:var(--lq2);color:var(--vt2)} .rg.v3{background:var(--lq1);border-color:var(--lq1);color:var(--vt3)} .rg.v4{background:var(--lq0);border-color:var(--lq0);color:var(--vt4)}
+.rg.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--ink)}
+.rgl{display:flex;flex-wrap:wrap;align-items:center;gap:3px 5px;margin-top:9px;font-size:12px;color:var(--ink3)}
+.rgl i{width:10px;height:10px;border-radius:3px;margin-left:9px} .rgl i:first-child{margin-left:0}
+.rgl .v1{background:var(--lq3)} .rgl .v2{background:var(--lq2)} .rgl .v3{background:var(--lq1)} .rgl .v4{background:var(--lq0)}
+.plg{display:flex;flex-wrap:wrap;gap:3px 14px;margin:-4px 0 8px;font-size:12.5px;color:var(--ink3)} .plg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px} .plg b{color:var(--ink2);font-weight:600}
+.led.intrip .tg>span:has(.ev){display:none}
+#eeSide:empty,#eeNight:empty,#eeAuto:empty,#eeKind:empty{display:none}
 
 /* ---------- 소개팅 달력 ---------- */
 .icnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px} .icnav b{font-size:15px}

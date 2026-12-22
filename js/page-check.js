@@ -50,7 +50,7 @@ function ckRow(c, r) {
 function ckPerson(c, x) {
   return '<div class="ckr"><div class="t"><span>' + esc(x.name) + '</span><span class="num">' + x.n + '번</span></div><div class="m">마지막 ' + x.last.slice(2).replace(/-/g, ".") + (x.r ? " " + esc(x.r.place) + (x.r.detail ? ", " + esc(x.r.detail) : "") : "") + (x.mine ? ", 쓴 돈 " + won(x.mine) + "원" : "") + "</div>" +
     chipsW((c.hist ? '<button type="button" class="chip" data-hist="' + c.hist + '" data-nm="' + esc(x.name) + '" data-first="' + x.first + '">이력에 더하기</button>'
-      : RELS.filter(r => !/^(연인|소개팅|모임)$/.test(r)).map(r => '<button type="button" class="chip" data-rel="' + esc(r) + '" data-nm="' + esc(x.name) + '">' + esc(r) + "</button>").join("")) +
+      : RELS.filter(r => !/^(연인|소개팅)$/.test(r)).map(r => '<button type="button" class="chip" data-rel="' + esc(r) + '" data-nm="' + esc(x.name) + '">' + esc(r) + "</button>").join("")) +
       '<button type="button" class="chip soft" data-ok="' + c.id + '" data-no="' + esc(x.no) + '">넘기기</button>') + "</div>";
 }
 async function saveRel(name, rel) {

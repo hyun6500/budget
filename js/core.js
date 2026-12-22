@@ -607,6 +607,7 @@ const EVN = { rev: -1, m: null };
 /** 이름만 적힌 줄의 번호를 찾는다. 시트에 손으로 이름만 적어도 그 여행으로 잡힌다.
     같은 이름이 여럿이면 날짜가 기간에 드는 것 하나일 때만 고른다. 아니면 섞지 않고 따로 둔다 */
 function eventIdOf(name, date) {
+  if (/^E\d{4}-\d+$/.test(name)) return name;   /* 건 칸에 번호를 적어도 된다 */
   if (EVN.rev !== S.rev || !EVN.m) {
     EVN.m = new Map(); EVN.rev = S.rev;
     /* 옛 서버는 [건 목록] 을 보내지 않는다. 그때는 번호가 붙은 줄에서 이름과 번호의 짝을 얻는다 */
@@ -620,7 +621,7 @@ function eventIdOf(name, date) {
   return hit.length === 1 ? hit[0].id : "";
 }
 const evKey = r => { if (r.eventId) return r.eventId; const n = (r.event || "").trim(); return n ? eventIdOf(n, r.use || r.date) || "n:" + n : ""; };
-const EVC = { rev: -1, map: null, list: null };
+const EVC = { rev: -1, map: null, list: null, by: null };
 function eventIndex() {
   if (EVC.rev === S.rev && EVC.map) return EVC.map;
   const m = new Map();
@@ -635,7 +636,6 @@ function eventIndex() {
   return m;
 }
 const dayDiff = (a, b) => Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
-const nightsLabel = n => n > 0 ? n + "박 " + (n + 1) + "일" : "당일";
 /** 건 하나의 됨됨이. 기간은 목록에 적힌 것이 먼저고, 없으면 적힌 줄에서 짚는다 */
 function eventStat(id) {
   const x = eventIndex().get(id);
@@ -647,20 +647,28 @@ function eventStat(id) {
   const base = on.length ? on : ds;
   const known = !!d.from;
   const from = d.from || base[0] || "", to = d.to || d.from || base[base.length - 1] || "";
-  const nights = from && to ? Math.max(0, dayDiff(from, to)) : 0;
+  const days = from && to ? Math.max(0, dayDiff(from, to)) + 1 : 1, nt = known ? nightsIn(d.name, days) : null;
   const mine = outs.reduce((a, r) => a + r.mine, 0), amt = outs.reduce((a, r) => a + r.amt, 0);
-  const names = d.who ? splitNames(d.who) : Array.from(new Set([].concat.apply([], x.rows.map(r => splitNames(r.with)))));
+  const kind = d.kind || "여행", names = d.who || kind === "행사" ? splitNames(d.who) : Array.from(new Set([].concat.apply([], x.rows.map(r => splitNames(r.with)))));
+  const nights = nt === null ? days - 1 : nt, area = d.area || "", places = areaGroups(area);
   return {
-    id, name: d.name, kind: d.kind || "여행", area: d.area, memo: d.memo, why: d.why, loose: !!x.loose, known,
-    n: outs.length, rows: x.rows, mine, amt, from, to, nights, who: names,
-    rel: eventRel(names, x.rows, from), perDay: Math.round(mine / Math.max(1, nights + 1)),
+    id, name: d.name, kind, area, memo: d.memo, why: d.why, loose: !!x.loose, known,
+    n: outs.length, rows: x.rows, mine, amt, from, to, nights, days, who: names,
+    /* 국내인지 해외인지는 지역에서 나온다. 사전에 없는 곳이면 제목 앞에 적힌 것을 따른다 */
+    side: kind === "행사" ? "" : sideOf(area) || sideIn(d.name), places, tops: areaTops(places),
+    /* 원장의 꼬리표와 칩에 쓰는 짧은 이름. 홍천, 평창 3박4일 */
+    short: kind === "행사" || !area ? d.name : areaShort(area) + (known ? " " + spanWord(days, nights) : ""),
+    rel: eventRel(names, x.rows, from), perDay: Math.round(mine / days),
   };
 }
 /** 누구와 간 여행인가. 견줄 때 갈래로 쓴다 */
 function eventRel(names, rows, date) {
   const rels = names.map(n => relOf(n, date)).filter(Boolean);
-  const pick = ["연인", "가족", "부모님", "동생", "동료", "지인", "소개팅"].find(k => rels.includes(k));
+  const pick = ["연인", "가족", "부모님", "동생", "모임", "동료", "지인", "소개팅"].find(k => rels.includes(k));
+  /* 동생과 친구들이 함께 간 것은 동생과 둘이 간 여행이 아니다 */
+  if (pick === "동생" && names.length > 1) return "지인";
   if (pick) return pick === "부모님" ? "가족" : pick;
+  if (names.some(n => membersOf(n).length)) return "모임";
   if (names.includes("혼자")) return "혼자";
   if (rows.some(r => /^가족/.test(r.share))) return "가족";
   if (rows.some(r => /^연인/.test(r.share) || r.treat === "연인")) return "연인";
@@ -669,11 +677,21 @@ function eventRel(names, rows, date) {
 /** 모든 건. 최근 것이 앞에 온다. 줄이 하나도 없는 건도 목록에 있으면 나온다 */
 function allEvents() {
   eventIndex();
-  if (!EVC.list) EVC.list = Array.from(EVC.map.keys()).map(eventStat).filter(Boolean)
-    .sort((a, b) => (b.from || "0") < (a.from || "0") ? -1 : (b.from || "0") > (a.from || "0") ? 1 : 0);
+  if (!EVC.list) {
+    EVC.list = Array.from(EVC.map.keys()).map(eventStat).filter(Boolean)
+      .sort((a, b) => (b.from || "0") < (a.from || "0") ? -1 : (b.from || "0") > (a.from || "0") ? 1 : 0);
+    EVC.by = new Map(EVC.list.map(e => [e.id, e]));
+  }
   return EVC.list;
 }
-function eventName(r) { const x = evKey(r) && eventIndex().get(evKey(r)); return x ? x.def.name : (r.event || ""); }
+/** 좁은 자리에 쓰는 이름. 국내, 해외와 동행은 빼고 어디 며칠만 */
+function eventShort(r) { const k = evKey(r), e = k && allEvents() && EVC.by.get(k); return e ? e.short : (r.event || ""); }
+/** 찾기에 쓸 말. 제목에 없는 지역과 메모까지 */
+function eventHay(r) { const k = evKey(r), x = k && eventIndex().get(k); return x ? [x.def.name, x.def.area, x.def.memo].filter(Boolean).join(" ") : (r.event || ""); }
+/** 기간 없이 늘 있는 일. 집에 다녀온 차비처럼 한 번으로 끝나지 않는 것을 [행사] 로 두고 기간을 비운 것 */
+const standingEvents = () => allEvents().filter(e => e.kind === "행사" && !e.known && !e.loose);
+/** 글 속에 늘 있는 일의 지역이 적혀 있나. 지역 칸에 적은 시와 괄호 속의 말로 알아본다 */
+const standingIn = t => standingEvents().find(e => [].concat.apply([], e.places.map(p => [p.note].concat(p.c.map(x => x.city + "," + x.note)))).join(",").split(/,\s*/).some(w => w && t.includes(w))) || null;
 function eventKind(r) { const x = evKey(r) && eventIndex().get(evKey(r)); return x ? x.def.kind || "여행" : ""; }
 /** 이 날짜를 품는 건들. 둘이 겹칠 수도 있으므로 하나만 돌려주지 않는다 */
 function eventsOn(date) {
@@ -690,7 +708,7 @@ function spanLabel(a, b) {
 /* ---------- 테마 ----------
    업종 칸을 건드리지 않고, 이미 적어 둔 축들을 엮어서 본다. */
 const THEMES = [
-  { id: "여행", name: "여행", desc: "여행 대분류, 테마가 여행인 기록, 여행 건에 묶인 기록", f: r => r.big === "여행" || r.theme === "여행" || eventKind(r) === "여행" },
+  { id: "여행", name: "여행", desc: "여행 건에 묶인 기록과, 아직 묶이지 않은 여행 대분류와 여행 테마. 행사에 묶인 것은 빠집니다", f: r => { const k = eventKind(r); return k ? k === "여행" : r.big === "여행" || r.theme === "여행"; } },
   { id: "부모님", name: "부모님", desc: "대접이 부모님인 기록. 용돈과 물건 선물이 함께 잡힙니다", f: r => r.treat === "부모님" },
   { id: "용돈", name: "용돈", desc: "소분류가 용돈인 기록", f: r => r.sub === "용돈" },
   { id: "연인", name: "연인", desc: "테마가 데이트이거나 대접이 연인, 또는 둘이 반씩 나눈 기록", f: r => r.theme === "데이트" || r.treat === "연인" || /^연인/.test(r.share) },

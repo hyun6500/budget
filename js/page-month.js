@@ -89,7 +89,7 @@ function renderMonth() {
   const up = P.cur ? upcoming() : [], fix = P.cur ? recurring(ym, 0, true).filter(r => !r.late) : [];
   const next = up.length || fix.length ? cardHTML("다가오는 것", "", '<div class="rows">' + up.slice(0, 8).map(u => {
     const n = dayDiff(todayISO(), u.d);
-    return '<div class="row can" role="button" tabindex="0"' + (u.id ? ' data-ev="' + esc(u.id) + '"' : ' data-up="' + u.no + '"') + '><div class="nm">' + esc(u.t) + '</div><div class="amt keep">' + (n > 0 ? n + "일 뒤" : n === 0 ? "오늘" : "진행 중") + '</div><div class="meta"><span>' + (+u.d.slice(5, 7)) + "월 " + (+u.d.slice(8, 10)) + "일 " + wdOf(u.d) + "</span><span>" + esc(u.s) + "</span></div></div>";
+    return '<div class="row can' + (u.id ? " jny" : "") + '" role="button" tabindex="0"' + (u.id ? ' data-ev="' + esc(u.id) + '"' : ' data-up="' + u.no + '"') + '><div class="nm">' + (u.id ? titleHTML(u.t) : esc(u.t)) + '</div><div class="amt keep">' + (n > 0 ? n + "일 뒤" : n === 0 ? "오늘" : "진행 중") + '</div><div class="meta"><span>' + (+u.d.slice(5, 7)) + "월 " + (+u.d.slice(8, 10)) + "일 " + wdOf(u.d) + "</span><span>" + esc(u.s) + "</span></div></div>";
   }).join("") + (fix.length ? '<div class="row"><div class="nm">이 달에 더 나갈 고정 지출 ' + fix.length + '건</div><div class="amt num">' + won(fix.reduce((a, r) => a + r.avg, 0)) + '</div><div class="meta"><span>' + fix.slice(0, 6).map(r => esc(r.place) + " " + r.day + "일").join(", ") + (fix.length > 6 ? " 등" : "") + "</span></div></div>" : "") + "</div>") : "";
 
   const cal = cardHTML("날마다", "누르면 그날이 열립니다", calendar(ym, rs));

@@ -29,8 +29,6 @@ function payList() {
   S.rows.forEach((r, i) => { if (i >= from && r.pay) n.set(r.pay, (n.get(r.pay) || 0) + 1); });
   return a.sort((x, y) => (n.get(y) || 0) - (n.get(x) || 0));
 }
-/** 이력에 온 이름으로 적힌 사람은 성을 떼고 부른다. 세 글자라고 다 떼면 모임 이름의 첫 글자가 잘린다 */
-const callName = n => /^[가-힣]{3}$/.test(n) && (loveOf(n).length || inIntro(n)) ? n.slice(1) : n;
 
 /* ---------- 폼의 상태 ---------- */
 function blankForm(v) {
@@ -122,7 +120,7 @@ function formRow(F) {
   };
   if (F.trip && F.trip.make) {
     const k = F.trip.make;
-    if (srvNew()) v.newEvent = { name: k.name.trim(), kind: k.kind, area: k.area.trim(), from: k.from, to: k.to || k.from, who: F.who.join(", ") };
+    if (srvNew()) v.newEvent = { name: k.name.trim(), kind: k.kind, area: normArea(k.area), from: k.from, to: k.to || k.from, who: F.who.join(", ") };
     else v.event = k.name.trim();
   }
   const nw = Object.keys(F.rel).filter(n => F.rel[n] && (F.who.includes(n) || (F.to && F.to.name === n)) && F.rel[n] !== "소개팅" && F.rel[n] !== "연인");
@@ -145,7 +143,10 @@ function formMissing(F) {
     if (a.trip === 2 && F.trip === undefined && !soft) add("trip", "어느 여행");
   }
   if (F.askRel) add(a.to ? "to" : "who", callName(F.askRel) + " 어떤 사이");
-  if (F.trip && F.trip.make && !F.trip.make.name.trim()) add("trip", "여행 이름");
+  if (F.trip && F.trip.make) {
+    const k = F.trip.make;
+    if (k.kind !== "행사" && !k.area.trim()) add("trip", "어디로 가는지"); else if (!k.name.trim()) add("trip", k.kind === "행사" ? "행사 이름" : "여행 제목");
+  }
   if (F.how === "split" && !formShare(F)) add("money", "나눈 사람");
   if (F.amt > 0 && F.disc > F.amt) add("disc", "할인이 금액보다 큼");
   if (F.disc && !F.discBy.trim()) add("disc", "무엇으로 할인");
@@ -259,17 +260,17 @@ const PAINT = {
   trip(F, a) {
     const d = F.use || F.date, on = eventsOn(d), near = allEvents().filter(e => e.known && !on.includes(e) && Math.abs(dayDiff(d, e.from)) <= 75)
       .sort((x, y) => Math.abs(dayDiff(d, x.from)) - Math.abs(dayDiff(d, y.from))).slice(0, 4);
-    const list = on.concat(near), cur = F.trip && F.trip.id;
+    const list = on.concat(near, a.trip ? standingEvents() : []), cur = F.trip && F.trip.id;
     if (cur && !list.some(e => e.id === cur)) { const e = eventStat(cur); if (e) list.unshift(e); }
     const mk = F.trip && F.trip.make;
     const same = mk && mk.name.trim() ? allEvents().filter(e => e.name === mk.name.trim()) : [];
     return FQ("trip", a.trip === 2 ? "어느 여행인가요?" : "여행이나 행사에 딸린 지출인가요?", a.trip === 2 ? "꼭" : "안 적어도 됩니다",
-      chipsW(list.map(e => chipB("trip", e.id, esc(e.name), cur === e.id, esc(spanLabel(e.from, e.to)))).join("") +
+      chipsW(list.map(e => chipB("trip", e.id, esc(e.short), cur === e.id, esc([e.known ? spanLabel(e.from, e.to) : "늘 있는 일", whoShort(e.who)].filter(Boolean).join(", ")))).join("") +
         chipB("trip", "new", "새로 만들기", !!mk, "", "soft") + chipB("trip", "none", "묶지 않음", F.trip && F.trip.none)) +
-      (mk ? '<div class="trip form"><div class="grid2"><label class="fld"><span>어디로</span><input data-f="mkarea" value="' + esc(mk.area) + '" placeholder="평창"></label>' +
+      (mk ? '<div class="trip form"><div class="grid2"><label class="fld"><span>어디로</span><input data-f="mkarea" value="' + esc(mk.area) + '" placeholder="홍천, 평창"></label>' +
         '<label class="fld"><span>갈래</span><select data-f="mkkind">' + ["여행", "행사"].map(k => "<option" + (mk.kind === k ? " selected" : "") + ">" + k + "</option>").join("") + "</select></label></div>" +
         '<div class="grid2"><label class="fld"><span>시작</span><input type="date" data-f="mkfrom" value="' + esc(mk.from) + '"></label><label class="fld"><span>끝</span><input type="date" data-f="mkto" value="' + esc(mk.to) + '"></label></div>' +
-        '<label class="fld"><span>이름<em>저절로 지었습니다. 고쳐도 됩니다</em></span><input data-f="mkname" value="' + esc(mk.name) + '"></label>' +
+        '<label class="fld"><span>' + (mk.kind === "행사" ? "이름" : "제목") + '</span><input data-f="mkname" value="' + esc(mk.name) + '"></label>' + (mk.kind === "행사" ? "" : '<div class="qh" style="margin:-6px 0 0">어디로, 언제, 누구와에서 저절로 나옵니다. 고쳐도 됩니다</div>') +
         '<div class="qh" data-p="mksame" style="margin:0">' + mkSame(same) + "</div></div>" : ""),
       F.tripBy || (F.trip === undefined && on.length > 1 ? "이 날짜를 품는 일이 " + on.length + "개입니다. 하나를 골라 주세요" : ""));
   },
@@ -371,14 +372,16 @@ function subGuess(F) {
   Array.from(m.entries()).sort((a, b) => b[1] - a[1]).forEach(x => { if (out.length < 6) add(x[0]); });
   return out.slice(0, 6);
 }
-/** 기간을 이르는 말. 당일, 1박 2일 */
-const spanName = x => x.kind !== "행사" && x.from && x.to ? nightsLabel(Math.max(0, dayDiff(x.from, x.to))) : "";
-/** 이름 끝에 붙은 기간 말을 새 기간으로 바꾼다. 손으로 고친 이름이어도 기간은 날짜를 따라가야 한다 */
-const retail = (name, was, now) => was && now && was !== now && name.trim().endsWith(was) ? name.trim().slice(0, -was.length) + now : name;
-/** 여행 이름 짓기. 누구 지역 기간 */
-function tripName(F, mk) {
-  const w = F.who.filter(n => n !== "혼자").slice(0, 2).map(callName).join(" ") || (F.who.includes("혼자") ? "혼자" : "");
-  return [w, mk.area.trim(), spanName(mk)].filter(Boolean).join(" ");
+/** 기간을 이르는 말. 당일, 1박2일 */
+const spanName = x => { const n = x.kind !== "행사" && x.from && x.to ? Math.max(0, dayDiff(x.from, x.to)) : -1; return n < 0 ? "" : spanWord(n + 1, x.nights === undefined || x.nights === null ? n : x.nights); };
+/** 폼에서 만드는 여행의 제목. 누구와는 폼의 답에서 온다 */
+const tripName = (F, mk) => tripTitle(Object.assign({}, mk, { who: F.who }));
+/** 집에 다녀온 차비처럼 늘 있는 일. 그 일의 지역에 적어 둔 말이 장소나 내용에 있으면 그것이다.
+    타는 것만 본다. 그 지역에서 묵은 숙소까지 집에 다녀온 것으로 보면 안 된다 */
+function standingFor(F) {
+  const t = F.place + " " + F.detail;
+  if (!(bigOf(F.sub) === "교통" || /^(항공|이동수단|여행예약)$/.test(F.sub)) || !t.trim()) return null;
+  return standingIn(t);
 }
 /** 세부내역에 적은 (12/30) 을 쓰는 날로 읽는다. 결제한 날부터 반년 안쪽일 때만. 지난 날짜를 적은 것을 내년으로 읽지 않는다 */
 function useFromDetail(F) {
@@ -398,7 +401,9 @@ function formInfer(F) {
   if (!t.use) F.use = a.use ? useFromDetail(F) : "";
   if (!t.trip) {
     const on = F.kind === "지출" && a.trip ? eventsOn(F.use || F.date) : [];
+    const st = !on.length && F.kind === "지출" && a.trip ? standingFor(F) : null;
     if (on.length === 1) { F.trip = { id: on[0].id }; F.tripBy = "날짜로 짚었습니다. 아니면 [묶지 않음] 을 누르세요"; }
+    else if (st) { F.trip = { id: st.id }; F.tripBy = "적으신 지역으로 짚었습니다. 여행이면 위에서 고르거나 새로 만드세요"; }
     else { F.trip = undefined; F.tripBy = ""; }
   }
   /* 여행을 골랐는데 누구와인지 비어 있으면 그 여행의 사람을 넣는다 */
@@ -529,7 +534,7 @@ function mountForm(root, F, opt) {
     x[k.slice(2)] = v;
     if (k === "mkname") x.auto = !v.trim();
     if (k === "mkfrom" && (!x.to || x.to < v)) { x.to = v; $f("mkto").value = v; }
-    if (k !== "mkname") { x.name = x.auto ? tripName(H.F, x) : retail(x.name, was, spanName(x)); $f("mkname").value = x.name; }
+    if (k !== "mkname") { x.name = x.auto ? tripName(H.F, x) : respan(x.name, was, spanName(x)); $f("mkname").value = x.name; }
     const b = root.querySelector('[data-p="mksame"]'); if (b) b.innerHTML = mkSame(allEvents().filter(z => z.name === x.name.trim()));
     light();
   };
@@ -566,6 +571,8 @@ function mountForm(root, F, opt) {
     else if (k === "time") { G.time = v; H.paint(); }
     else if (k === "use") { G.use = v; G.touch.use = 1; H.paint(); }
     else if (k === "detail") H.paint();
+    /* 평창 이라고만 적어도 강원도 평창 으로 맞춘다 */
+    else if (k === "mkarea" && G.trip && G.trip.make) { const n = normArea(v); if (n && n !== v) { e.target.value = n; setMk(k, n); } }
     else if (k === "amt") { if (G.place) G.sg = suggestFor(G.place, G.amt); H.paint(); }
     else if (k === "whonew") commitName();
     /* 날짜와 갈래는 change 만 보내는 브라우저가 있다 */

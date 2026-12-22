@@ -9,7 +9,7 @@ try { const j = JSON.parse(localStorage.getItem("jh_lg") || "{}"); LG.dense = !!
 /* ---------- 적요 아래의 작은 글씨 ----------
    이미 다른 데 보이는 말은 되풀이하지 않는다. 동생과 반반인 줄에 동행 동생을 또 적으면 소리만 커진다 */
 function tagsOf(r) {
-  const c = [], ev = eventName(r), shared = r.rate < 1 && r.share !== "내 몫 전부", rel0 = (r.share || "").replace(/(와|과) .*| .*/, "");
+  const c = [], ev = eventShort(r), shared = r.rate < 1 && r.share !== "내 몫 전부", rel0 = (r.share || "").replace(/(와|과) .*| .*/, "");
   if (r.situ) c.push(esc(r.situ));
   const names = splitNames(r.with).filter(n => !(shared && canonName(n) === rel0));
   if (names.length) c.push(esc(names.join(", ")));
